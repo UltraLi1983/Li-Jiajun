@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>G2 · 主数据新增定义工作台</title>
+  <style>
+    :root{color-scheme:light;--navy:#19323c;--ink:#1b3039;--muted:#667a83;--line:#d7e1e4;--paper:#f3f6f6;--white:#fff;--teal:#08746f;--teal-pale:#e2f2ef;--amber:#a6691c;--amber-pale:#fcf0db;--blue:#325e80;--blue-pale:#e7f0f7}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #45aaa8;outline-offset:2px}button:disabled{cursor:not-allowed;opacity:.5}
+    .shell{max-width:1600px;margin:auto;padding:0 28px 50px}.masthead{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:30px 0 24px;border-bottom:2px solid var(--navy)}.masthead h1{margin:0;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em;line-height:1.2}.masthead p{margin:9px 0 0;color:var(--muted);max-width:830px}.stamp{color:var(--muted);font-size:13px;text-align:right;white-space:nowrap}.stamp strong{display:block;color:var(--navy);font-size:16px}
+    .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:15px 0;border-bottom:1px solid var(--line)}.btn{background:var(--white);border:1px solid #b9cdd0;border-radius:8px;color:var(--ink);padding:8px 13px;min-height:40px;font-weight:650}.btn:hover{background:#eaf5f3;border-color:#89b6b2}.btn.primary{background:var(--teal);color:white;border-color:var(--teal)}.btn.primary:hover{background:#075e5a}.btn.text{border-color:transparent;background:transparent;color:var(--teal)}.toolbar .spacer{flex:1}.saved{font-size:12px;color:var(--muted)}
+    .notice{padding:12px 15px;margin:18px 0;background:#eaf1f2;border-left:4px solid var(--teal);font-size:13px}.notice strong{color:var(--navy)}
+    .overview{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 16px}.metric{padding:8px 12px;background:white;border:1px solid var(--line);border-radius:6px;font-size:13px}.metric strong{font-size:17px;margin-right:4px;color:var(--navy)}
+    .workspace{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:18px;align-items:start}.rail,.detail{background:var(--white);border:1px solid var(--line);border-radius:10px;min-height:560px}.rail{position:sticky;top:12px;overflow:hidden}.rail-top{padding:15px;border-bottom:1px solid var(--line)}.search{width:100%;border:1px solid var(--line);border-radius:7px;padding:9px 11px;margin-bottom:9px}.filters{display:flex;gap:7px;flex-wrap:wrap}.filter{border:1px solid var(--line);background:#fff;border-radius:20px;padding:4px 10px;font-size:12px;color:var(--muted)}.filter[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:white}.item-list{max-height:calc(100vh - 330px);min-height:370px;overflow:auto;padding:4px 0}.item{width:100%;border:0;border-left:4px solid transparent;border-bottom:1px solid #edf0f1;background:white;text-align:left;padding:11px 14px;color:var(--ink)}.item:hover{background:#f6faf9}.item.active{background:#ecf7f5;border-left-color:var(--teal)}.item-top{display:flex;gap:8px;align-items:center;justify-content:space-between}.item-title{font-weight:750}.item small{display:block;color:var(--muted);margin-top:3px}.tag{display:inline-flex;align-items:center;white-space:nowrap;border-radius:4px;padding:2px 7px;font-size:11px;font-weight:700;background:#edf1f2;color:#4e6671}.tag.new{background:var(--amber-pale);color:var(--amber)}.tag.map{background:var(--blue-pale);color:var(--blue)}.tag.reuse{background:var(--teal-pale);color:var(--teal)}.empty{padding:22px;color:var(--muted);font-size:13px}
+    .detail{padding:25px 30px 35px}.detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;border-bottom:1px solid var(--line);padding-bottom:18px}.detail h2{margin:3px 0 7px;font-size:27px;line-height:1.3}.detail .lead{margin:0;color:var(--muted)}.kind-note{font-size:12px;color:var(--muted);max-width:180px;text-align:right}.section{padding:20px 0;border-bottom:1px solid var(--line)}.section:last-child{border-bottom:0}.section h3{font-size:15px;margin:0 0 11px;color:var(--navy)}.section p{margin:0;color:var(--ink)}.baseline{background:#f3f7f8;border-left:3px solid #6b8a99;padding:14px 16px;white-space:pre-wrap}.source-link{display:block;margin-top:8px;color:#346b82;font-size:12px;word-break:break-word}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.field{display:block}.field span{display:block;font-size:12px;font-weight:750;color:#4c626c;margin-bottom:5px}.field input,.field select,.field textarea{width:100%;border:1px solid #c7d6d9;border-radius:7px;background:#fff;padding:9px 10px;color:var(--ink)}.field textarea{resize:vertical;min-height:74px}.field textarea.long{min-height:100px}.hint{font-size:12px;color:var(--muted);margin-top:5px}.option-list{display:grid;gap:7px}.option{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--line);border-radius:7px;padding:9px 11px;cursor:pointer}.option:hover{background:#f6faf9}.option:has(input:checked){border-color:#76aaa7;background:#eef8f6}.option input{margin-top:4px;accent-color:var(--teal)}.option span{flex:1}.subtle{color:var(--muted);font-size:12px}.version-panel{display:none;background:#eaf0f1;border:1px solid var(--line);border-radius:8px;padding:15px;margin:13px 0}.version-panel.open{display:block}.version-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.version-controls input{min-width:220px;flex:1;border:1px solid var(--line);border-radius:7px;padding:8px}.version-list{display:grid;gap:7px;margin-top:12px}.version-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px}.version-row button{border:0;background:transparent;color:var(--teal);font-weight:700}.footer{color:var(--muted);font-size:12px;margin-top:18px}.toast{position:fixed;bottom:20px;right:20px;background:var(--navy);color:#fff;padding:11px 15px;border-radius:7px;box-shadow:0 8px 25px #19323c33;opacity:0;transform:translateY(8px);transition:.18s;pointer-events:none}.toast.show{opacity:1;transform:none}
+    .term-list{display:grid;gap:11px}.term-card{border:1px solid var(--line);border-radius:8px;background:#f9fbfb;padding:13px}.term-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.term-head strong{font-size:14px}.term-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.term-grid .field input,.term-grid .field textarea,.term-grid .field select{font-size:13px;padding:7px 9px}.term-grid .field textarea{min-height:58px}.term-actions{display:flex;justify-content:flex-end;margin-top:10px}.term-actions .btn{min-height:34px;padding:5px 9px;font-size:12px}.section-intro{font-size:12px;color:var(--muted);margin-bottom:12px!important}
+    .mapping-card{border-left:3px solid var(--blue);background:#f6f9fb}.mapping-card .term-head strong{color:var(--blue)}
+    @media(max-width:850px){.shell{padding:0 14px 35px}.masthead{display:block}.stamp{text-align:left;margin-top:12px}.workspace{display:block}.rail{position:static;min-height:0;margin-bottom:13px}.item-list{min-height:0;max-height:280px}.detail{min-height:0;padding:18px}.two,.term-grid{grid-template-columns:1fr}.detail-head{display:block}.kind-note{text-align:left;max-width:none;margin-top:8px}}
+  </style>
+</head>
+<body>
+<main class="shell">
+  <header class="masthead"><div><h1>G2 · 主数据新增定义工作台</h1><p>先认定 Capa 已有口径，再决定确实缺失的跨系统定义。逐项修改后可保存本机草稿、创建命名版本、导出 JSON 供下一轮讨论。</p></div><div class="stamp"><strong>2026.12 / 讨论稿</strong>依据工程计划 v0.7</div></header>
+  <div class="toolbar"><button class="btn primary" id="export">导出 JSON</button><button class="btn" id="import">导入 JSON</button><input id="import-file" type="file" accept=".json,application/json" hidden><button class="btn" id="versions-toggle" aria-expanded="false">保存 / 查看版本</button><div class="spacer"></div><span class="saved" id="saved">本机草稿自动保存</span></div>
+  <div class="version-panel" id="version-panel"><strong>命名版本</strong><div class="subtle">命名版本保存当时整份清单；继续编辑只改变草稿。载入旧版本前，当前草稿会留在版本记录中。</div><div class="version-controls"><input id="version-name" placeholder="例如：G2-零件与HU确认版" aria-label="版本名称"><button class="btn primary" id="save-version">保存为命名版本</button></div><div class="version-list" id="version-list"></div></div>
+  <p class="notice"><strong>系统归属只有三类：</strong>主数据模块维护受控身份、用量、HU、库存及跨系统引用；Capa 维护工站执行配置、批量/HU 策略、CT/SA/R&amp;R、产能及计划校验；Demo2 维护 Layout、点位、运输和物理投影，并提供物理可执行性评估供 Capa 比对计划。跨系统引用属于主数据模块的功能，不是第四套系统。“需新增定义”是待讨论规则，不等于海威正式批准。</p>
+  <div class="overview" id="overview"></div>
+  <div class="workspace">
+    <aside class="rail" aria-label="议题列表"><div class="rail-top"><input class="search" id="search" type="search" placeholder="搜索对象、Capa 名称或缺口" aria-label="搜索议题"><div class="filters" id="filters"></div></div><div class="item-list" id="item-list"></div></aside>
+    <article class="detail" id="detail" aria-live="polite"></article>
+  </div>
+  <p class="footer">数据默认保存在此浏览器的 localStorage。换电脑或浏览器前请导出 JSON；打开 HTML 文件不会自动同步其他版本。</p>
+</main><div class="toast" id="toast" role="status"></div>
+<script>
+(() => {
+  'use strict';
+  const KEY='haiwei-g2-definition-workbench-v1';
+  const seed=[
+    {id:'identity',title:'零件身份与产品角色',kind:'map',stage:'待讨论',capa:'Product 是产能分析对象；PartIdentityEntry.partId、TMP 临时号及企业号映射规则已定义。本地登记按产品、路线、工序作用域保存。',source:'Capa：01-domain-model；23-part-number-mapping-runbook；part-identity-register.ts',gap:'核对 Product.productId 与 partId 的关系，以及跨 Capa / Demo2 的同一零件身份。',proposal:'以现有 partId 与企业号映射原则为基线；计划产品角色只引用零件身份，需求与路线引用仍保留在 Capa 的 Product 语义中。',options:['productId 与 partId 显式映射','二者其实为同一身份（需证据）','先保留独立 ID，现场核实后决定'],choice:2,question:'同一个企业零件号在不同 WIP 阶段是否需要独立 partId？企业号权威范围是什么？',note:''},
+    {id:'process-route',title:'工艺定义、路线与工序',kind:'reuse',stage:'待讨论',capa:'ProcessMaster = 可复用工艺定义；ProductRoute = 产品路线版本；Operation = 路线中的工序实例，引用 processId。',source:'Capa：01-domain-model；16-process-execution-equipment-architecture；src/domain/types.ts',gap:'没有概念缺口。需要明确本地草稿与未来受控来源的版本映射、发布状态和迁移方式。',proposal:'直接沿用三层对象和已有 ID；主数据模块若承接受控来源，也按现有语义供给 Capa，不再创建 RouteStep 等同义对象。',options:['沿用三层对象并补来源/状态映射','仅做只读来源引用，暂不迁移草稿','需修改三层关系（在备注写依据）'],choice:0,question:'海威正式路线和工艺定义分别来自哪个系统，谁批准？',note:''},
+    {id:'stage-bom',title:'阶段物料与两种用量',kind:'reuse',stage:'待讨论',capa:'StageBOM / WIPState 保存阶段物料状态及每件成品所需阶段产出量；OperationInputLink.quantityPerOutput 是每件工序产出所需投入量。本地物料提交仅到待审核。',source:'Capa：01-domain-model；05-integration-contracts；24-local-operation-material-links；25-stage-material-review-submission',gap:'需核实正式 MBOM 来源，以及这两种数量如何随版本传到 Demo2；两者分母不同。',proposal:'保留 StageBOM 与 OperationInputLink 原口径及单位，不合并成 StepIO.quantity。',options:['保留两种用量并分别映射','先只接入工序投入量','待正式 MBOM 样本到位再定'],choice:0,question:'实际 MBOM 是否有工序投料及阶段产出件数？损耗与替代料在哪个来源受控？',note:''},
+    {id:'equipment',title:'工站、设备与有效期绑定',kind:'map',stage:'待讨论',capa:'StationMaster、OperationStationAssignment、OperationStationParameter 已有。设备架构另区分 stationId、设备申报号/未来 equipmentUid、路线内工序设备关联号；有时效换绑尚未完整实现。',source:'Capa：16-process-execution-equipment-architecture；src/domain/types.ts',gap:'跨系统需要物理设备稳定身份和有生效期的设备/工站/点位引用；现有本地申报号不能冒充核验 UID。',proposal:'沿用 Capa 已确认的设备分层；只补身份核验、有效期及 Demo2 点位映射。CT/SA/R&R 仍在 Capa。',options:['沿用 Capa 设备架构并补跨系统引用','先只映射工站，设备待核验','设备绑定责任需现场重新裁定'],choice:0,question:'企业设备主档在哪里？现有 stationId、设备申报号与实物如何对号？',note:''},
+    {id:'hu',title:'HU 规格 → 零件装载 → 计划与物理校验',kind:'new',stage:'待讨论',capa:'Capa 已有 BatchHUPolicy：按产品/工序记录最小工序 HU、批量倍数、拆分和取整规则，并做批量校验；但未见它与受控物理 HU 规格的直接引用。Demo2 的 HandlingUnit 目前将 materialId、huType、qtyPerHu 和尺寸放在同一场景记录。',source:'Capa：src/domain/types.ts；src/engine/batch-hu-engine.ts；docs/01-domain-model.md；Demo2：src/types/demo2.ts；calculateRoughMetrics.ts',gap:'主数据模块需分开 Box/Pallet 与非标料架具体规格、零件装载量和按需组合规则；Capa 的既有批量/HU 策略需关联适用版本，Demo2 物理可执行性结果需按同一计划场景反馈给 Capa。',proposal:'①主数据模块维护 Box/Pallet 规格、Container 下多种非标料架规格、零件装载及按需组合规则；②Capa Planning 引用指定 HU 版本，沿用自身 BatchHUPolicy 检查批量倍数与装载单位，不把每 HU 件数直接当最小生产批量；③Demo2 用相同 HU/计划版本评估移动、暂存、场地及运力，将可行性、瓶颈和条件反馈给 Capa 对照或修订计划。三系统记录同一场景/输入快照。',options:['共享 HU 版本；Capa 批量校验与 Demo2 物理评估形成计划反馈','先打通共享 HU 与 Capa 批量校验，再补物理反馈','现有 BatchHUPolicy 与 Demo2 单条 HU 记录已足够（需证明）'],choice:0,question:'Capa 的 processHU / shippingHU / internalTransferHU 各对应哪种具体器具和零件装载版本？Demo2 哪些物理约束要阻断或提示重排，反馈时间粒度是什么？',note:''},
+    {id:'inventory',title:'计划与实际库存数据集',kind:'new',stage:'待讨论',capa:'Capa 未见按零件/地点/时间区分计划和实际的库存数据集；StageBOM 的 WIP 状态不是数量库存。Demo2 仅有场景水位和粗算。',source:'工程计划 1.3 第 23–24 行；Demo2：src/types/demo2.ts',gap:'需定义数量账的场景、时间、地点、来源、单位及版本；不同计划算法不得覆盖实际。',proposal:'主数据模块保存计划/实际库存数据集；Demo2 读取指定数据集和 HU 版本，计算物理移动与占地。',options:['计划场景与实际分别成数据集','先只做计划数据集，实际标待接入','库存数量改由现有上游系统直接供给'],choice:0,question:'实际库存的权威来源、时间粒度与地点粒度是什么？计划库存由哪个算法/系统产生？',note:''},
+    {id:'flow-rate',title:'产能结果到物料流速',kind:'new',stage:'待讨论',capa:'Capa 有工站能力与产能结果；StageBOM 与 OperationInputLink 已定义两种用量。当前没有面向 Demo2 的“单位时间消耗量”正式输出契约。',source:'Capa：05-integration-contracts；工程计划 1.1 / 1.3',gap:'需要把指定时间窗的计划/实际产出与工序物料用量结合，生成物理流转需求；不能把 CT 或单一平均产能直接当库存流速。',proposal:'定义带产品/路线/工序/时间窗/场景/来源版本的流量输出；计算归属与是否由计划算法产出，留待本轮决定。',options:['Capa 输出产出速率，主数据模块按受控用量换算','计划系统输出排产量，主数据模块仅承接数据集','Demo2 接收排产量与用量并自行换算'],choice:1,question:'流速按班次、小时还是作业时段？应使用计划产量、可用产能还是实际产出？',note:''},
+    {id:'layout-ref',title:'Demo2 点位与物流关系引用',kind:'map',stage:'待讨论',capa:'Capa 仅有本地点位/数字节点引用字段。Demo2 维护 Layout、区域、通道、点位及取货/交付点落位。',source:'工程计划 1.3 第 14–17、19–21 行；Demo2：layoutArchive.ts / adoptedLayout.ts',gap:'需要跨系统引用主数据中的工站、设备、零件身份和 Demo2 的点位/Layout 版本，但坐标、几何不应复制。',proposal:'Demo2 维护落位；主数据模块登记双方对象 ID、Layout 版本、有效期与核实状态。',options:['主数据模块只存身份/版本引用','先在 Demo2 内部保存全部映射，跨系统按需导出','点位引用暂缓到真实 Layout 联动完成'],choice:0,question:'物料流的取货点与交付点由谁现场确认？点位变更如何让旧场景可复现？',note:''},
+    {id:'authority',title:'来源、审批与状态词义',kind:'new',stage:'待讨论',capa:'Capa 已区分本地草稿、待审核、released 路线等状态；临时号映射指导书要求来源、版本、生效期与批准证据。当前本地提交不等于正式批准。',source:'Capa：23-part-number-mapping-runbook；25-stage-material-review-submission；README',gap:'三系统共享时，需要统一解释“本地试算 / 人工核实 / 企业发布”，并确认每类对象正式来源。',proposal:'先定义状态映射与来源证据字段，不在入职前声称企业正式发布。',options:['三层状态：草稿/已核实/正式发布','先只区分本地与正式，核实状态另记','沿用各系统原状态，主数据模块逐项映射'],choice:2,question:'每类正式数据由谁发布？人工核实能否用于试点计算，适用范围是什么？',note:''},
+    {id:'snapshot',title:'版本快照与更正影响',kind:'new',stage:'待讨论',capa:'Capa 有路线历史、参数/证据版本；Demo2 有 Layout 版本及场景 JSON 导出，存储形态不同。尚无共同输入快照。',source:'工程计划 2.1 / 4；Capa：README；Demo2：scenarioJsonExport.ts',gap:'旧 Capa 结果和 Demo2 投影须能指回当时的零件、路线、HU、库存、Layout 与点位版本；更正不得静默覆盖历史。',proposal:'只存跨系统引用清单、来源版本和影响提示；原始参数、几何、计算值仍由各自系统管理。',options:['统一引用快照与局部影响清单','先用导出的 JSON 文件记录试点版本','等正式接口确认后再定义快照'],choice:1,question:'哪类更正应阻断新计算，哪类只提示重算？旧场景的恢复基于文件还是服务？',note:''}
+  ];
+  // 每个名称都标明当前所在模块、拟使用模块和具体功能；候选名称不代表已批准的技术表名。
+  const termSeed={
+    identity:[
+      ['Product.productId','Capa｜产品与产能分析','Capa；主数据模块仅登记对应关系','定位 Capa 的计划产品、需求与路线引用；与零件身份显式对号','沿用现有定义'],
+      ['PartIdentityEntry.partId','Capa｜零件身份登记（本地草稿）','主数据模块（拟受控身份）；Capa 引用','识别成品、WIP 或投入物料；保留临时号与企业号的历史映射','映射已有名称'],
+      ['Material.id','Demo2｜场景物料','Demo2；主数据模块登记与 partId 的映射','让物理场景的物料与生产侧同一零件对号，不复制物料主档','映射已有名称']
+    ],
+    'process-route':[
+      ['ProcessMaster','Capa｜工艺定义','主数据模块（拟受控来源）；Capa 引用','定义可复用的工艺“做什么”，由路线工序引用 processId','沿用现有定义'],
+      ['ProductRoute','Capa｜产品工艺路线','主数据模块（拟受控来源）；Capa 引用','定义产品适用路线的版本、生效期和工序顺序','沿用现有定义'],
+      ['Operation','Capa｜路线工序','主数据模块（拟受控来源）；Capa 使用','定位某路线版本的一道工序，连接阶段物料与工站分配','沿用现有定义']
+    ],
+    'stage-bom':[
+      ['StageBOM / WIPState','Capa｜阶段物料状态','主数据模块（拟受控来源）；Capa 引用；Demo2 接收物料身份','记录工序投入、阶段产出和 WIP 状态；保留每件成品所需阶段产出量','沿用现有定义'],
+      ['OperationInputLink.quantityPerOutput','Capa｜本地工序投入登记','主数据模块（拟受控来源）；Capa / Demo2 按版本读取','记录每生产 1 件该工序产出所需的投入物料数量及单位','沿用现有定义']
+    ],
+    equipment:[
+      ['StationMaster.stationId','Capa｜工站资源','主数据模块（拟身份）；Capa 排产使用','标识可分配的工站；不能当作永久设备号','沿用现有定义'],
+      ['OperationStationAssignment','Capa｜路线执行配置','Capa','指定某路线工序使用哪些工站及其角色、份额和门禁','沿用现有定义'],
+      ['OperationStationParameter','Capa｜产能参数','Capa','按工序与工站保存 CT、每循环件数及 P/Q 等计算输入','沿用现有定义'],
+      ['equipmentUid（待实现）','Capa 设备架构文档已定义；代码未完成核验主档','主数据模块（拟身份）；Capa / Demo2 引用','核验同一台物理设备；与工站键及 OP10-1 等关联号分开','映射已有名称']
+    ],
+    hu:[
+      ['HandlingUnit','Demo2｜场景物理输入','Demo2 读取主数据模块的受控版本；Capa 引用同一 HU 版本及场景','现有场景记录供粗算使用；materialId、huType、qtyPerHu、尺寸尚混在一条记录','映射已有名称'],
+      ['标准容器规格（名称待定）','尚无可复用的工厂容器规格目录','主数据模块；Capa Planning / Demo2 引用','分别定义 Box 规格和 Pallet 规格的尺寸、重量/承重、堆叠约束及版本；规格不绑定具体零件','新定义'],
+      ['零件—Box 装载标准（名称待定）','Demo2 的 qtyPerHu 在场景记录中','主数据模块；Capa Planning / Demo2 引用','为某零件选定适用 Box 规格，并定义标准状态下每 Box 装多少件','新定义'],
+      ['Box—Pallet 装托配置（名称待定）','Demo2 尚无独立装托配置','主数据模块；Capa Planning / Demo2 引用','按 Box 规格与 Pallet 规格定义每托箱数、每层箱数、层数、码放与混托约束','新定义'],
+      ['Container｜非标承载器具（概念）','Demo2 有 huType=container / rack_cart 枚举；尚无这一业务概念的受控定义','主数据模块；Capa Planning / Demo2 引用具体规格','非标准集装箱；作为非标包装、暂存和转运器具的上层概念，允许多种料架形态，不表示单一规格或单一器具类型','新定义'],
+      ['非标承载器具规格（名称待定）','Demo2 尚无可复用的多规格非标料架目录','主数据模块；Capa Planning / Demo2 引用','在 Container 概念下分别登记转运料架等具体形态/规格、尺寸、承重、装载约束及版本；可持续新增','新定义'],
+      ['零件—非标器具装载标准（名称待定）','Demo2 的 materialId / qtyPerHu 仅在场景记录中','主数据模块；Capa Planning / Demo2 引用','按零件与具体非标器具规格定义标准装载量和适用条件；是否上托盘另行判断','新定义'],
+      ['BatchHUPolicy','Capa｜按产品/工序做批量 HU 校验','Capa Planning；引用主数据模块的具体器具/零件装载版本','保留最小工序 HU、批量倍数、拆分及取整规则；需与真实器具装载关系核对，不能直接用每器具件数覆盖批量策略','沿用现有定义'],
+      ['物理可执行性评估（名称待定）','Demo2 现有场景粗算；尚无回传 Capa 的计划约束契约','Demo2 计算；Capa Planning 按同一场景读取','按计划时间窗返回移动、暂存、场地、运力的可行性/瓶颈及所用 HU、Layout、规则版本，供计划比对与重排','新定义']
+    ],
+    inventory:[
+      ['InventoryWaterLevel','Demo2｜场景库存水位','Demo2；读取计划/实际数量后形成物理场景','表达样板场景的 HU 水位，不作为企业实际库存数量账','沿用现有定义'],
+      ['库存数据集（名称待定）','Capa / Demo2 尚无统一计划与实际数量数据集','主数据模块（拟新增）；Demo2 读取','按零件、地点、时间、场景和来源区分计划量与实际量','新定义']
+    ],
+    'flow-rate':[
+      ['CapacityResult','Capa｜产能计算结果','Capa；主数据模块仅引用结果版本','说明指定工序与工站在给定口径下的能力，不直接等于计划耗料流速','沿用现有定义'],
+      ['OperationInputLink.quantityPerOutput','Capa｜工序投入关系','主数据模块（拟受控来源）；换算方待决定','作为每件工序产出的耗料系数；与时间窗产出量结合','沿用现有定义'],
+      ['单位时间物料需求（名称待定）','当前无正式跨系统输出契约','计划来源 / 主数据模块 / Demo2 的计算归属待决定','把指定时间窗的计划或实际产出换算为需移动的物料数量','新定义']
+    ],
+    'layout-ref':[
+      ['physicalLocationId / digitalTwinNodeId','Capa｜本地点位引用字段','Capa；主数据模块映射 Demo2 点位版本','将工站或工序与物理场景节点关联；不保存坐标','映射已有名称'],
+      ['Layout / 物理点位','Demo2｜图纸、点位与几何','Demo2；主数据模块只登记来源 ID 和版本','决定工站设备、取货/交付点在物理场景中的落位','沿用现有定义'],
+      ['跨系统点位引用（名称待定）','当前未形成共同受控关系','主数据模块（拟新增）；Capa / Demo2 引用','记录双方对象 ID、Layout 版本和关系有效期，不复制几何','新定义']
+    ],
+    authority:[
+      ['status / sourceSystem / version','Capa｜路线、工艺及物料来源字段','Capa 沿用；主数据模块对照状态','保留本地草稿、待审核、正式发布的来源差异','沿用现有定义'],
+      ['跨系统状态映射（名称待定）','尚无统一状态解释','主数据模块（拟新增）','说明各系统状态在联合试点中的可用范围与批准证据','新定义']
+    ],
+    snapshot:[
+      ['路线历史','Capa｜路线版本历史','Capa；主数据模块引用版本','保留 Capa 当时的路线及产能结果引用','沿用现有定义'],
+      ['场景 JSON','Demo2｜场景导出','Demo2；主数据模块引用版本','保留 Demo2 当时的 Layout 与物理投影引用','沿用现有定义'],
+      ['引用快照（名称待定）','尚无共同输入快照','主数据模块（拟新增）','记录一次 Capa 试算或 Demo2 投影使用的零件、路线、HU、库存及 Layout 版本','新定义'],
+      ['变更影响清单（名称待定）','尚无共同追溯清单','主数据模块（拟新增）','更正主数据或点位引用时，指出受影响的新计算与旧结果','新定义']
+    ]
+  };
+  // 字段映射是待评审草案；空目标和“待核实”不能视作已完成接口。
+  const fieldSeed={
+    identity:[
+      ['Capa.Product.productId','主数据模块.零件身份 partId（拟）','显式对应；不得按名称自动合并','产品角色、路线版本','待核实'],
+      ['Capa.PartIdentityEntry.partId / temporaryPartNo','主数据模块.零件身份 / 来源别名（拟）','保留 partId 和 TMP 历史；企业号通过版本化别名关联','来源系统、组织、产品/路线/工序、生效期','草案'],
+      ['Demo2.Material.id','主数据模块.零件身份引用（拟）','按确认后的别名关联；不以物料名称自动匹配','场景、物料、有效版本','待核实']
+    ],
+    'process-route':[
+      ['Capa.ProcessMaster.processId','主数据模块.工艺定义 ID（拟）','沿用稳定 ID；外部号另存别名','来源、版本、状态','草案'],
+      ['Capa.ProductRoute.routeId / version / effectiveFrom / effectiveTo','主数据模块.路线身份与版本（拟）','沿用路线语义，保留本地草稿与正式发布差异','产品、路线版本、生效期','草案'],
+      ['Capa.Operation.operationId / processId / sequence','主数据模块.路线工序（拟）','工序随路线版本受控；processId 引用工艺定义','路线版本、工序顺序','草案']
+    ],
+    'stage-bom':[
+      ['Capa.StageBOM.requiredOutputUnitsPerFinishedProduct','主数据模块.阶段产出用量（拟）','每件成品所需阶段产出；不可与投入量混用','产品、路线、工序、产出零件、单位、来源版本','草案'],
+      ['Capa.OperationInputLink.quantityPerOutput / unit','主数据模块.工序投入用量（拟）','每件本工序产出所需投入；保留单位','产品、路线、工序、投入零件、产出零件、来源版本','草案']
+    ],
+    equipment:[
+      ['Capa.StationMaster.stationId','主数据模块.工站身份（拟）','保留原排产键；不当作物理设备 UID','来源、版本、有效期','草案'],
+      ['Capa.StationMaster.equipmentId（本地申报号）','主数据模块.物理设备核验 UID（拟）','核验后显式映射；不得直接改名为 UID','设备来源、核验状态、生效期','待核实'],
+      ['Capa.OperationStationAssignment.operationId / stationId','主数据模块.关系版本引用（拟）','Capa 仍维护分配；主数据模块只引用','路线版本、分配有效期','草案']
+    ],
+    hu:[
+      ['Demo2.HandlingUnit.huType=box|pallet / lengthM / widthM / heightM','主数据模块.Box/Pallet 标准规格（拟）','先识别 Box/Pallet 的具体规格；不从 materialId 反推规格','工厂、规格 ID、尺寸单位、生效版本','草案'],
+      ['Demo2.HandlingUnit.materialId / qtyPerHu','主数据模块.零件—Box 装载标准（拟）','对号零件身份并选择 Box 规格；qtyPerHu 表示该零件每 Box 标准件数','零件、Box 规格、数量单位、生效版本','草案'],
+      ['标准 Box 规格 + 标准 Pallet 规格','主数据模块.Box—Pallet 装托配置（拟）','逐种 Box 定义每托箱数、层数及码放限制；不可由单一托盘规格自动推定','Box 规格、Pallet 规格、装托规则、生效版本','待核实'],
+      ['Demo2.HandlingUnit.huType=container|rack_cart / id / 尺寸','主数据模块.Container 概念下的非标器具规格（拟）','核实实际料架形态及规格后显式对应；不得把任一枚举映射成唯一规格','工厂、料架形态、规格 ID、尺寸/承重、生效版本','待核实'],
+      ['Demo2.HandlingUnit.materialId / qtyPerHu（非标器具场景）','主数据模块.零件—非标器具装载标准（拟）','先确认具体非标器具规格，再记录零件装载量；不默认套用 Box 装箱或装托规则','零件、非标器具规格、数量单位、适用场景/版本','待核实'],
+      ['主数据模块.器具规格 ID + 零件装载版本（拟）','Capa.BatchHUPolicy 适用 HU 引用（拟）','显式关联 productId、operationId、huType 与具体器具/装载版本；minimumProcessHU 和 batchMultiple 仍是 Capa 策略，不从 qtyPerHu 自动覆盖','产品/工序、物料、HU 用途、场景、生效版本','待核实'],
+      ['Demo2.计划场景物理可执行性结果（拟）','Capa Planning.计划校验/重排输入（拟）','按同一场景 ID、时间窗和输入快照反馈可行性、瓶颈与约束；Capa 作计划决策，不回写 Demo2 物理几何','计划场景、时间窗、HU/Layout/运作规则版本、结果状态','待核实']
+    ],
+    inventory:[
+      ['计划算法输出：零件 / 地点 / 时间 / 数量','主数据模块.计划库存数据集（拟）','保留算法与场景 ID；不覆盖实际','场景、时间粒度、单位、来源版本','待核实'],
+      ['现场库存来源：零件 / 地点 / 时间 / 数量','主数据模块.实际库存数据集（拟）','保留来源及对账状态；不能由 Demo2 水位冒充','地点、时间、数量单位、来源','待核实'],
+      ['主数据模块.库存数据集 + HU 版本（拟）','Demo2.InventoryWaterLevel / 物理投影','按 HU 换算数量和占地；保留输入快照引用','库存场景、Layout、HU 形态','草案']
+    ],
+    'flow-rate':[
+      ['排产计划或实际产出量 / 时间窗','单位时间物料需求（拟）','按工序产出量 × 对应工序投入用量换算；计算归属待定','产品、路线、工序、时间窗、场景','待核实'],
+      ['Capa.CapacityResult','主数据模块.产能结果引用（拟）','只用来约束/校验计划；不直接当作耗料流速','工站、工序、结果版本','草案']
+    ],
+    'layout-ref':[
+      ['主数据模块.工站/设备身份（拟）','Demo2.物理点位 ID + Layout 版本','Demo2 维护落位；主数据模块登记两端引用','设备、点位、Layout、生效期','草案'],
+      ['Capa.physicalLocationId / digitalTwinNodeId','主数据模块.Demo2 点位别名（拟）','显式对号；不传坐标或几何','工站/工序、Layout 版本','待核实']
+    ],
+    authority:[
+      ['Capa.status / sourceSystem / version','主数据模块.来源与状态映射（拟）','区分本地草稿、人工核实与企业发布；不自动提升状态','对象类型、来源、版本、批准证据','待核实']
+    ],
+    snapshot:[
+      ['Capa 结果/路线版本 + Demo2 场景/Layout 版本','主数据模块.引用快照（拟）','记录当时引用的 ID 与版本；不复制计算值及几何','一次试算或投影','草案'],
+      ['主数据输入或跨系统引用变更','主数据模块.变更影响清单（拟）','按依赖找受影响的结果；旧结果不静默覆盖','更正事件、受影响快照','待核实']
+    ]
+  };
+  const termOwners={identity:['Capa','主数据模块','Demo2'],'process-route':['主数据模块','主数据模块','主数据模块'],'stage-bom':['主数据模块','主数据模块'],equipment:['主数据模块','Capa','Capa','主数据模块'],hu:['Demo2','主数据模块','主数据模块','主数据模块','主数据模块','主数据模块','主数据模块','Capa','Demo2'],inventory:['Demo2','主数据模块'],'flow-rate':['Capa','主数据模块','Demo2'],'layout-ref':['Capa','Demo2','主数据模块'],authority:['Capa','主数据模块'],snapshot:['Capa','Demo2','主数据模块','主数据模块']};
+  function fieldOwner(id,index){if(id==='hu'&&index===5)return 'Capa';return (id==='inventory'&&index===2)||(id==='flow-rate'&&index===0)||(id==='layout-ref'&&index===0)||(id==='hu'&&index===6)?'Demo2':'主数据模块'}
+  function makeFields(id){return (fieldSeed[id]||[]).map(([source,target,rule,scope,status],index)=>({id:id+'-field-'+index,owner:fieldOwner(id,index),source,target,rule,scope,status}))}
+  function makeTerms(id){return (termSeed[id]||[]).map(([name,currentModule,plannedModule,purpose,action],index)=>({id:id+'-term-'+index,owner:(termOwners[id]||[])[index]||'主数据模块',name,currentModule,plannedModule,purpose,action}))}
+  function normalizeText(value){return typeof value==='string'?value.replaceAll('连接层','主数据模块').replaceAll('主数据模块的跨系统引用功能','主数据模块').replaceAll('主数据.','主数据模块.'):value}
+  function hydrate(items){return items.map(item=>{
+    let terms=Array.isArray(item.terms)?item.terms:makeTerms(item.id);
+    let fields=Array.isArray(item.fields)?item.fields:makeFields(item.id);
+    if(item.id==='snapshot'&&terms[0]?.name==='路线历史 / 场景 JSON')terms=[...makeTerms('snapshot').slice(0,2),...terms.slice(1).map((t,index)=>({...t,owner:'主数据模块',id:'snapshot-term-'+(index+2)}))];
+    if(item.id==='hu'){
+      const oldProposal='按 partId + 工厂物理场景 + HU 形态 + 有效期管理受控规格；Box 与 Pallet 分开，显式记录 N Box / Pallet。';
+      const previousProposal='①主数据模块先建工厂可复用的 Box 规格目录（示例 5 种）和 Pallet 规格目录（首轮可先 1 种）；②定义零件选用哪种 Box、每 Box 装多少件；③分别定义每种 Box 在选定 Pallet 上的数量、层数与码放限制。Demo2 按版本引用并计算。';
+      const containerProposal='①主数据模块建 Box 规格目录（示例 5 种）、Pallet 规格目录（首轮可先 1 种），并把 Container 定义为非标存储/转运承载器具的上层概念，可有多种具体料架规格；②分别定义零件选用哪种 Box 或非标器具规格、标准状态装多少；③Box 上 Pallet 时逐规格定义装托，非标器具只有实际需要组合/堆叠时才定义相应规则。Demo2 按版本引用并计算。';
+      if(item.proposal===oldProposal||item.proposal===previousProposal||item.proposal===containerProposal){const revised=seed.find(row=>row.id==='hu');item={...item,title:revised.title,capa:revised.capa,gap:revised.gap,proposal:revised.proposal,options:revised.options,question:revised.question}}
+      if(terms[1]?.name==='HU 规格（名称待定）'&&terms[1].purpose==='按物料、场景和 HU 形态管理 Box/Pallet 装载量、组合与生效版本')terms=[makeTerms('hu')[0],...makeTerms('hu').slice(1)];
+      else for(const baseline of makeTerms('hu').slice(1))if(!terms.some(term=>term.name===baseline.name))terms.push(baseline);
+      terms=terms.map(t=>{
+        const baseline=makeTerms('hu').find(row=>row.name===t.name);
+        return baseline&&['主数据模块；Demo2 引用','主数据模块；Demo2 引用具体规格'].includes(t.plannedModule)?{...t,plannedModule:baseline.plannedModule}:t
+      });
+      if(terms[0]?.name==='HandlingUnit'&&terms[0].plannedModule==='Demo2 读取主数据模块的受控版本')terms[0]={...terms[0],plannedModule:makeTerms('hu')[0].plannedModule};
+      if(fields[0]?.source==='Demo2.HandlingUnit.materialId / capacityUnits'&&fields[1]?.source==='Demo2.HandlingUnit 物理尺寸')fields=makeFields('hu');
+      else{
+        fields=fields.map(f=>{
+          if(f.source==='Demo2.HandlingUnit.huType / lengthM / widthM / heightM'&&f.target==='主数据模块.标准容器规格（拟）'){
+            const baseline=makeFields('hu')[0];
+            return {...f,source:baseline.source,target:baseline.target,rule:f.rule==='先识别 Box/Pallet 规格；不从 materialId 反推容器规格'?baseline.rule:f.rule}
+          }
+          return {...f,source:f.source?.replace('capacityUnits','qtyPerHu')}
+        });
+        for(const baseline of makeFields('hu'))if(!fields.some(f=>f.source===baseline.source))fields.push(baseline)
+      }
+    }
+    terms=terms.map((t,index)=>({...t,owner:t.owner||((termOwners[item.id]||[])[index]||'主数据模块'),plannedModule:normalizeText(t.plannedModule),purpose:normalizeText(t.purpose)}));
+    fields=fields.map((f,index)=>({...f,owner:f.owner||fieldOwner(item.id,index),target:normalizeText(f.target),rule:normalizeText(f.rule)}));
+    return {...item,terms,fields,proposal:normalizeText(item.proposal),options:item.options.map(normalizeText)}
+  })}
+  const labels={reuse:'Capa 已定义',map:'需映射',new:'需新增定义'};
+  const stages=['待讨论','方案草稿','待现场核实','本轮已定'];
+  const $=id=>document.getElementById(id);
+  const clone=v=>JSON.parse(JSON.stringify(v));
+  const state=load();let selected=state.items[0].id,filter='全部',search='',timer;
+  function load(){try{const raw=JSON.parse(localStorage.getItem(KEY));if(raw&&raw.schema===1&&Array.isArray(raw.items)&&raw.items.length===seed.length&&seed.every(s=>raw.items.some(i=>i.id===s.id))){raw.items=hydrate(raw.items);raw.versions=Array.isArray(raw.versions)?raw.versions:[];return raw}}catch{}return {schema:1,items:hydrate(clone(seed)),versions:[]}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(state));$('saved').textContent='本机草稿已保存 · '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}catch{$('saved').textContent='浏览器未能保存，请立即导出 JSON'}}
+  function queueSave(){clearTimeout(timer);$('saved').textContent='正在保存…';timer=setTimeout(save,250)}
+  function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2500)}
+  function elem(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+  function current(){return state.items.find(i=>i.id===selected)||state.items[0]}
+  function renderOverview(){const box=$('overview');box.replaceChildren();const counts=[['议题',state.items.length],['本轮已定',state.items.filter(i=>i.stage==='本轮已定').length],['需新增定义',state.items.filter(i=>i.kind==='new').length],['待现场核实',state.items.filter(i=>i.stage==='待现场核实').length]];counts.forEach(([label,n])=>{const m=elem('div','metric');m.append(elem('strong','',String(n)),document.createTextNode(label));box.append(m)})}
+  function renderFilters(){const box=$('filters');box.replaceChildren();['全部','Capa 已定义','需映射','需新增定义','本轮已定'].forEach(label=>{const b=elem('button','filter',label);b.type='button';b.setAttribute('aria-pressed',String(filter===label));b.onclick=()=>{filter=label;renderFilters();renderList()};box.append(b)})}
+  function renderList(){const box=$('item-list');box.replaceChildren();const q=search.trim().toLowerCase();let items=state.items.filter(i=>(filter==='全部'||(filter==='本轮已定'?i.stage==='本轮已定':labels[i.kind]===filter))&&(!q||[i.title,i.capa,i.gap,i.question,i.note,...i.terms.flatMap(t=>[t.name,t.currentModule,t.plannedModule,t.purpose]),...i.fields.flatMap(f=>[f.source,f.target,f.rule,f.scope])].join(' ').toLowerCase().includes(q)));if(!items.length){box.append(elem('div','empty','没有匹配的议题。可清除搜索或切换筛选。'));return}items.forEach(i=>{const b=elem('button','item'+(i.id===selected?' active':''));b.type='button';const top=elem('div','item-top');top.append(elem('span','item-title',i.title),elem('span','tag '+i.kind,labels[i.kind]));b.append(top,elem('small','',i.stage+' · '+i.gap.slice(0,26)+(i.gap.length>26?'…':'')));b.onclick=()=>{selected=i.id;renderList();renderDetail()};box.append(b)})}
+  function field(parent,label,key,multiline=false){const wrap=elem('label','field');wrap.append(elem('span','',label));const input=document.createElement(multiline?'textarea':'input');if(multiline)input.className=key==='note'?'long':'';input.value=current()[key]||'';input.addEventListener('input',()=>{current()[key]=input.value;queueSave();if(key==='gap')renderList()});wrap.append(input);parent.append(wrap);return input}
+  function section(parent,title){const s=elem('section','section');s.append(elem('h3','',title));parent.append(s);return s}
+  function ownerField(grid,row){const wrap=elem('label','field'),select=document.createElement('select');wrap.append(elem('span','','唯一归属系统'));['主数据模块','Capa','Demo2'].forEach(value=>{const option=elem('option','',value);option.value=value;select.append(option)});select.value=row.owner;select.onchange=()=>{row.owner=select.value;queueSave()};wrap.append(select);grid.append(wrap)}
+  function renderTerms(parent){const i=current(),area=section(parent,'名称在哪个模块、用来做什么');area.append(elem('p','section-intro','当前模块是已复核的现状；计划使用模块与具体功能是建议，可逐格修订。“名称待定”表示尚未批准的候选名称。'));const list=elem('div','term-list');i.terms.forEach((term,index)=>{const card=elem('div','term-card'),head=elem('div','term-head');head.append(elem('strong','',term.name||'待命名对象'),elem('span','tag '+(term.action==='新定义'?'new':term.action==='映射已有名称'?'map':'reuse'),term.action||'待确认'));card.append(head);const grid=elem('div','term-grid');ownerField(grid,term);const entries=[['对象或字段名称','name'],['当前在哪个系统 / 模块','currentModule'],['计划在哪个系统 / 模块使用','plannedModule'],['具体用来实现什么功能','purpose']];entries.forEach(([label,key])=>{const wrap=elem('label','field');wrap.append(elem('span','',label));const input=document.createElement(key==='purpose'?'textarea':'input');input.value=term[key]||'';input.addEventListener('input',()=>{term[key]=input.value;if(key==='name')head.querySelector('strong').textContent=input.value||'待命名对象';queueSave()});wrap.append(input);grid.append(wrap)});const wrap=elem('label','field');wrap.append(elem('span','','处理方式'));const select=document.createElement('select');['沿用现有定义','映射已有名称','新定义','待确认'].forEach(value=>{const option=elem('option','',value);option.value=value;select.append(option)});select.value=term.action;select.onchange=()=>{term.action=select.value;queueSave();renderDetail()};wrap.append(select);grid.append(wrap);card.append(grid);const actions=elem('div','term-actions'),remove=elem('button','btn text','删除这一行');remove.type='button';remove.onclick=()=>{if(!confirm('删除这条名称对照？此操作会修改当前草稿。'))return;i.terms.splice(index,1);queueSave();renderDetail()};actions.append(remove);card.append(actions);list.append(card)});area.append(list);const add=elem('button','btn','＋ 增加名称 / 字段');add.type='button';add.style.marginTop='12px';add.onclick=()=>{i.terms.push({id:i.id+'-custom-'+Date.now(),name:'',currentModule:'',plannedModule:'',purpose:'',action:'待确认',owner:'主数据模块'});queueSave();renderDetail()};area.append(add)}
+  function renderFields(parent){const i=current(),area=section(parent,'逐字段映射契约');area.append(elem('p','section-intro','每行是一项待验证的来源字段 → 目标字段。规则、适用范围及状态须逐项确认；这里是首轮清单，不能据此认定所有字段已覆盖。'));const list=elem('div','term-list');i.fields.forEach((row,index)=>{const card=elem('div','term-card mapping-card'),head=elem('div','term-head');head.append(elem('strong','',row.source||'待填来源字段'),elem('span','tag '+(row.status==='已确认'?'reuse':'new'),row.status||'待核实'));card.append(head);const grid=elem('div','term-grid');ownerField(grid,row);[['来源系统.对象.字段','source'],['目标系统.对象.字段','target'],['映射 / 转换规则','rule'],['适用范围、版本与单位','scope']].forEach(([label,key])=>{const wrap=elem('label','field');wrap.append(elem('span','',label));const input=document.createElement(key==='rule'||key==='scope'?'textarea':'input');input.value=row[key]||'';input.addEventListener('input',()=>{row[key]=input.value;if(key==='source')head.querySelector('strong').textContent=input.value||'待填来源字段';queueSave()});wrap.append(input);grid.append(wrap)});const status=elem('label','field');status.append(elem('span','','核实状态'));const select=document.createElement('select');['待核实','草案','已确认','不适用'].forEach(value=>{const option=elem('option','',value);option.value=value;select.append(option)});select.value=row.status;select.onchange=()=>{row.status=select.value;queueSave();renderDetail()};status.append(select);grid.append(status);card.append(grid);const actions=elem('div','term-actions'),remove=elem('button','btn text','删除这项映射');remove.type='button';remove.onclick=()=>{if(!confirm('删除这项字段映射？当前草稿将随之修改。'))return;i.fields.splice(index,1);queueSave();renderDetail()};actions.append(remove);card.append(actions);list.append(card)});area.append(list);const add=elem('button','btn','＋ 增加字段映射');add.type='button';add.style.marginTop='12px';add.onclick=()=>{i.fields.push({id:i.id+'-mapping-'+Date.now(),source:'',target:'',rule:'',scope:'',status:'待核实',owner:'主数据模块'});queueSave();renderDetail()};area.append(add)}
+  function renderDetail(){const i=current(),root=$('detail');root.replaceChildren();const head=elem('div','detail-head'),left=elem('div');left.append(elem('span','tag '+i.kind,labels[i.kind]),elem('h2','',i.title),elem('p','lead',i.gap));head.append(left,elem('div','kind-note','分类可以调整；变更会影响左侧筛选，不会改写 Capa 原始定义。'));root.append(head);
+    const base=section(root,'已核对的现状（只读基线）');base.append(elem('div','baseline',i.capa),elem('span','source-link',i.source));
+    renderTerms(root);
+    renderFields(root);
+    const area=section(root,'本轮讨论');const row=elem('div','two');area.append(row);const kind=elem('label','field'),kindSelect=document.createElement('select');kind.append(elem('span','','议题性质'));Object.entries(labels).forEach(([value,label])=>{const op=elem('option','',label);op.value=value;kindSelect.append(op)});kindSelect.value=i.kind;kindSelect.onchange=()=>{i.kind=kindSelect.value;queueSave();renderOverview();renderList();renderDetail()};kind.append(kindSelect);row.append(kind);
+    const status=elem('label','field'),statusSelect=document.createElement('select');status.append(elem('span','','讨论状态'));stages.forEach(value=>{const op=elem('option','',value);op.value=value;statusSelect.append(op)});statusSelect.value=i.stage;statusSelect.onchange=()=>{i.stage=statusSelect.value;queueSave();renderOverview();renderList()};status.append(statusSelect);row.append(status);
+    const gapField=elem('div','');gapField.style.marginTop='15px';field(gapField,'仍需解决的缺口','gap',true);area.append(gapField);const prop=elem('div','');prop.style.marginTop='14px';field(prop,'建议边界 / 你的修订','proposal',true);area.append(prop);
+    const choices=section(root,'方案选择');const list=elem('div','option-list');i.options.forEach((value,index)=>{const label=elem('label','option'),radio=document.createElement('input');radio.type='radio';radio.name='choice-'+i.id;radio.checked=i.choice===index;radio.onchange=()=>{i.choice=index;queueSave()};label.append(radio,elem('span','',value));list.append(label)});choices.append(list,elem('p','hint','选项是讨论起点；最终口径写在下方备注。'));
+    const close=section(root,'决定与待核实');const q=elem('div','');field(q,'下一步需要回答的问题','question',true);close.append(q);const note=elem('div','');note.style.marginTop='14px';field(note,'你的决定、修改理由或现场待核实内容','note',true);close.append(note)
+  }
+  function renderVersions(){const box=$('version-list');box.replaceChildren();if(!state.versions.length){box.append(elem('div','subtle','尚无命名版本。'));return}state.versions.slice().reverse().forEach(v=>{const row=elem('div','version-row'),label=elem('span','',v.name+' · '+new Date(v.savedAt).toLocaleString('zh-CN'));const button=elem('button','','载入为草稿');button.type='button';button.onclick=()=>{if(!confirm('载入此版本？当前草稿会先自动保存为一个恢复版本。'))return;state.versions.push({name:'载入前草稿 '+new Date().toLocaleString('zh-CN'),savedAt:new Date().toISOString(),items:clone(state.items)});state.items=hydrate(clone(v.items));selected=state.items[0].id;save();renderAll();toast('已载入；原草稿保留在版本记录中')};row.append(label,button);box.append(row)})}
+  function renderAll(){renderOverview();renderFilters();renderList();renderDetail();renderVersions()}
+  function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+  $('search').oninput=e=>{search=e.target.value;renderList()};$('export').onclick=()=>{save();download('G2_主数据新增定义_讨论稿_'+new Date().toISOString().slice(0,10)+'.json',{format:'haiwei-g2-workbench',schema:1,exportedAt:new Date().toISOString(),items:state.items,versions:state.versions});toast('JSON 已导出')};$('import').onclick=()=>$('import-file').click();$('import-file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(data.format!=='haiwei-g2-workbench'||data.schema!==1||!Array.isArray(data.items)||data.items.length!==seed.length||!seed.every(s=>data.items.some(i=>i.id===s.id&&typeof i.gap==='string'&&typeof i.proposal==='string'&&Array.isArray(i.options))))throw Error('文件格式或议题不匹配');if(!confirm('导入会替换当前草稿；导入前草稿会保留为恢复版本。继续吗？'))return;state.versions.push({name:'导入前草稿 '+new Date().toLocaleString('zh-CN'),savedAt:new Date().toISOString(),items:clone(state.items)});state.items=hydrate(clone(data.items));if(Array.isArray(data.versions))state.versions.push(...data.versions.filter(v=>v&&typeof v.name==='string'&&Array.isArray(v.items)));selected=state.items[0].id;save();renderAll();toast('已导入 JSON')}catch(err){alert('导入失败：'+err.message)}finally{e.target.value=''}};
+  $('versions-toggle').onclick=()=>{const panel=$('version-panel');const open=panel.classList.toggle('open');$('versions-toggle').setAttribute('aria-expanded',String(open))};$('save-version').onclick=()=>{const name=$('version-name').value.trim();if(!name){toast('请先填写版本名称');$('version-name').focus();return}if(state.versions.some(v=>v.name===name)){toast('版本名称已存在，请换一个名称');return}state.versions.push({name,savedAt:new Date().toISOString(),items:clone(state.items)});$('version-name').value='';save();renderVersions();toast('已保存命名版本')};
+  renderAll();save();
+})();
+</script>
+</body>
+</html>

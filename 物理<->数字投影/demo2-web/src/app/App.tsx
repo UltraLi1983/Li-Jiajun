@@ -5,6 +5,7 @@ import { LayoutAnnotationPage } from '../pages/LayoutAnnotationPage';
 import { PlaneViewPage } from '../pages/PlaneViewPage';
 import { ElevationViewPage } from '../pages/ElevationViewPage';
 import { ParametersPage } from '../pages/ParametersPage';
+import { ImportedLayoutParametersPage } from '../pages/ImportedLayoutParametersPage';
 import { ScenarioComparePage } from '../pages/ScenarioComparePage';
 import { ReportPage } from '../pages/ReportPage';
 import { useScenarioStore } from './scenarioStore';
@@ -83,7 +84,7 @@ export function App() {
           {activePage === 'layout' && <LayoutAnnotationPage onOpenPlane={() => setActivePage('plane')} />}
           {activePage === 'plane' && <PlaneViewPage />}
           {activePage === 'elevation' && (activeLayout ? <ImportedLayoutPending layout={activeLayout} title="库位与线边水位" /> : <ElevationViewPage />)}
-          {activePage === 'parameters' && (activeLayout ? <ImportedLayoutPending layout={activeLayout} title="生产、物料与运输资源" /> : <ParametersPage />)}
+          {activePage === 'parameters' && (activeLayout ? <ImportedLayoutParametersPage layout={activeLayout} /> : <ParametersPage />)}
           {activePage === 'compare' && (activeLayout ? <ImportedLayoutPending layout={activeLayout} title="方案对比" /> : <ScenarioComparePage />)}
           {activePage === 'report' && (activeLayout ? <ImportedLayoutPending layout={activeLayout} title="当前方案计算报告" /> : <ReportPage />)}
         </section>

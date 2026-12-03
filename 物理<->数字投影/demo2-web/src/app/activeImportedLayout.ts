@@ -1,13 +1,16 @@
+import { segmentEntersRegion } from './regionGeometry';
+
 const STORAGE_KEY = 'demo2.activeImportedLayout.v1';
 
 export type LayoutPoint = { x: number; y: number };
-export type LayoutRegion = { id: string; name: string; type: string; start: LayoutPoint; end: LayoutPoint; overrideAreaM2?: number };
+export type LayoutRegion = { id: string; name: string; type: string; start: LayoutPoint; end: LayoutPoint; vertices?: LayoutPoint[]; overrideAreaM2?: number };
 export type LayoutOpening = { id: string; at: number; widthM: number };
 export type LayoutLine = { id: string; name: string; type: 'wall' | 'aisle'; start: LayoutPoint; end: LayoutPoint; widthM?: number; openings?: LayoutOpening[] };
 export type LayoutObjectPoint = { id: string; name: string; type: string; position: LayoutPoint };
 
 export type ActiveImportedLayout = {
   schemaVersion: 'demo2-imported-layout-v1';
+  adoptedRevisionId?: string;
   documentId: string;
   fileName: string;
   pageNumber: number;
@@ -37,7 +40,7 @@ export function projectImportedDraft(draft: SourceDraft): ActiveImportedLayout |
     schemaVersion: 'demo2-imported-layout-v1', documentId: draft.documentId, fileName: draft.fileName,
     pageNumber: draft.pdfPage ?? 1, buildingName: draft.buildingName ?? '', floorLabel: draft.floorLabel ?? '', unitName: draft.unitName ?? '',
     width: draft.width, height: draft.height, scaleMetersPerPixel: draft.knownDistanceM / pixels,
-    regions: (draft.regions ?? []).map((region) => ({ ...region })),
+    regions: (draft.regions ?? []).map((region) => ({ ...region, vertices: region.vertices?.map((point) => ({ ...point })) })),
     lines: (draft.lines ?? []).map((line) => ({ ...line, openings: [...(line.openings ?? [])] })),
     objectPoints: (draft.objectPoints ?? []).map((point) => ({ ...point })),
     updatedAt: new Date().toISOString(),
@@ -97,35 +100,15 @@ function segmentsTouch(a: LayoutPoint, b: LayoutPoint, c: LayoutPoint, d: Layout
     Math.min(Math.hypot(a.x - c.x, a.y - c.y), Math.hypot(a.x - d.x, a.y - d.y), Math.hypot(b.x - c.x, b.y - c.y), Math.hypot(b.x - d.x, b.y - d.y)) <= tolerancePx;
 }
 
-function pointDistanceToLine(point: LayoutPoint, line: LayoutLine) {
+function closestPointOnLine(point: LayoutPoint, line: LayoutLine): LayoutPoint {
   const dx = line.end.x - line.start.x, dy = line.end.y - line.start.y;
   const lengthSquared = dx * dx + dy * dy;
   const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - line.start.x) * dx + (point.y - line.start.y) * dy) / lengthSquared)) : 0;
-  return Math.hypot(point.x - (line.start.x + dx * t), point.y - (line.start.y + dy * t));
+  return { x: line.start.x + dx * t, y: line.start.y + dy * t };
 }
 
 export function aisleEntersRegion(aisle: LayoutLine, region: LayoutRegion): boolean {
-  const margin = .5;
-  const left = Math.min(region.start.x, region.end.x) + margin;
-  const right = Math.max(region.start.x, region.end.x) - margin;
-  const top = Math.min(region.start.y, region.end.y) + margin;
-  const bottom = Math.max(region.start.y, region.end.y) - margin;
-  if (left >= right || top >= bottom) return false;
-  let enter = 0, leave = 1;
-  for (const [start, delta, minimum, maximum] of [
-    [aisle.start.x, aisle.end.x - aisle.start.x, left, right],
-    [aisle.start.y, aisle.end.y - aisle.start.y, top, bottom],
-  ]) {
-    if (Math.abs(delta) < 1e-9) {
-      if (start <= minimum || start >= maximum) return false;
-      continue;
-    }
-    const first = (minimum - start) / delta, second = (maximum - start) / delta;
-    enter = Math.max(enter, Math.min(first, second));
-    leave = Math.min(leave, Math.max(first, second));
-    if (enter >= leave) return false;
-  }
-  return enter < leave;
+  return segmentEntersRegion(aisle.start, aisle.end, region);
 }
 
 export function analyzeRouteReadiness(draft: SourceDraft | ActiveImportedLayout): RouteReadinessIssue[] {
@@ -141,12 +124,11 @@ export function analyzeRouteReadiness(draft: SourceDraft | ActiveImportedLayout)
   const aisles = (draft.lines ?? []).filter((line) => line.type === 'aisle');
   const walls = (draft.lines ?? []).filter((line) => line.type === 'wall');
   if (!origins.length) add('origin', 'blocker', '缺少仓库出发点；请在仓库出口处添加。');
-  if (!deliveries.length) add('delivery', 'blocker', '缺少配送点；请标出至少一个目标位置。');
+  if (!deliveries.length && !stations.length) add('delivery', 'blocker', '缺少运输目标；请标出配送点或生产工站。');
   if (!aisles.length) add('aisle', 'blocker', '缺少通道候选中心线；尚无可复核的路网。');
   if (!stations.length) add('station', 'review', '生产工站未定位；配送点与生产任务仍无法关联。');
   if (!(draft.regions ?? []).some((region) => ['main_warehouse', 'transfer_warehouse', 'high_bay', 'supermarket'].includes(region.type)))
     add('storage', 'review', '尚无仓储类功能区；仓库出发点的归属需确认。');
-  if (walls.length && !walls.some((wall) => (wall.openings ?? []).length)) add('doors', 'review', '墙段没有已标门洞；封闭区域的出入口需核实。');
   const productionRegions = (draft.regions ?? []).filter((region) => region.type === 'production_line');
   let openAislesWithoutWidth = 0;
   for (const aisle of aisles) {
@@ -161,7 +143,7 @@ export function analyzeRouteReadiness(draft: SourceDraft | ActiveImportedLayout)
       add(`wall:${aisle.id}`, 'blocker', `${aisle.name} 穿过实体墙段；请检查门洞位置或调整通道。`, 'line', aisle.id);
   }
   if (openAislesWithoutWidth) add('open-clearance', 'review',
-    `${openAislesWithoutWidth} 条框外通道未标净宽；运输工具暂为候选，仍须按墙、门和实际净空校核。`);
+    `${openAislesWithoutWidth} 条框外通道未标净宽；无需现在逐条录入；选定运输工具后再按墙、门和实际净空校核。`);
   if (aisles.length > 1 && scale) {
     const parent = aisles.map((_, index) => index);
     const root = (index: number): number => parent[index] === index ? index : root(parent[index]);
@@ -169,11 +151,15 @@ export function analyzeRouteReadiness(draft: SourceDraft | ActiveImportedLayout)
       if (segmentsTouch(aisles[i].start, aisles[i].end, aisles[j].start, aisles[j].end, .2 / scale)) parent[root(j)] = root(i);
     }
     const components = new Set(parent.map((_, index) => root(index))).size;
-    if (components > 1) add('disconnected', 'review', `通道候选线形成 ${components} 组未连通部分；请核对交点和转角。`);
+    if (components > 1) add('disconnected', 'review', `通道候选线形成 ${components} 组未连通部分；若现场相通，后续需经开放空间或门洞接通；否则保持分离。`);
   }
-  if (scale && aisles.length) for (const point of [...origins, ...deliveries]) {
-    const distanceM = Math.min(...aisles.map((aisle) => pointDistanceToLine(point.position, aisle))) * scale;
-    if (distanceM > 3) add(`access:${point.id}`, 'review', `${point.name} 距最近通道候选线 ${distanceM.toFixed(1)} m，接入方式待确认。`, 'point', point.id);
+  if (scale && aisles.length) for (const point of [...origins, ...deliveries, ...stations]) {
+    const nearest = aisles.map((aisle) => closestPointOnLine(point.position, aisle))
+      .sort((a, b) => Math.hypot(a.x - point.position.x, a.y - point.position.y) - Math.hypot(b.x - point.position.x, b.y - point.position.y))[0];
+    const directCrossesWall = walls.some((wall) => wallPieces(wall, scale)
+      .some((piece) => segmentsTouch(point.position, nearest, piece.start, piece.end)));
+    if (directCrossesWall) add(`access:${point.id}`, 'review',
+      `${point.name || '未命名点位'} 直线接入最近通道会穿过实体墙；需经门洞或其他可通行路径绕行。`, 'point', point.id);
   }
   for (const wall of walls) {
     const lengthM = scale ? Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) * scale : null;

@@ -589,6 +589,18 @@
     </main>
   </div>
   <div id="routeWeekPrintRoot" hidden></div>
-  <script type="module" src="./dist/ui/formal-app.js?v=20261025-stage-material-review"></script>
+  <script>
+    (() => {
+      const warning = document.getElementById("appLoadWarning");
+      const showFailure = detail => {
+        if (!warning || warning.hidden) return;
+        warning.textContent = `界面初始化失败：${detail}。请复制这条信息反馈；现有数据未清除。`;
+      };
+      window.addEventListener("error", event => showFailure(event.message || "脚本加载错误"));
+      window.addEventListener("unhandledrejection", event =>
+        showFailure(event.reason?.message || String(event.reason || "脚本初始化错误")));
+    })();
+  </script>
+  <script type="module" src="./dist/ui/formal-app.js?v=20261203-load-recovery"></script>
 </body>
 </html>

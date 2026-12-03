@@ -157,6 +157,10 @@ export type TransportResource = {
   unloadingTimeMin: number;
   availabilityRate: number;
   cvFactor: number;
+  outerWidthM?: number;
+  outerLengthM?: number;
+  ratedPayloadKg?: number;
+  minTurningRadiusM?: number;
 };
 
 export type SkuSlot = {

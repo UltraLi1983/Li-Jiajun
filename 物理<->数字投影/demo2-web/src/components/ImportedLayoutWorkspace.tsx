@@ -4,14 +4,17 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { aisleEntersRegion, analyzeRouteReadiness, projectImportedDraft, sameImportedPage } from '../app/activeImportedLayout';
 import type { RouteReadinessIssue } from '../app/activeImportedLayout';
 import { useScenarioStore } from '../app/scenarioStore';
-
-const DB_NAME = 'demo2-layout-workspace';
-const STORE_NAME = 'drafts';
-const DRAFT_ID = 'current';
+import { listArchiveAdoptions, listArchiveLayouts, listArchiveVersions, readArchiveLayout, readLegacyLayout, saveArchiveAdoption, saveArchiveLayout, saveArchiveVersion, selectArchiveId, selectedArchiveId } from '../app/layoutArchive';
+import { toMetricPhysicalGeometry, validatePhysicalLayout } from '../app/adoptedLayout';
+import type { PhysicalLayoutRevision } from '../app/adoptedLayout';
+import type { LayoutArchiveEntry, LayoutArchiveVersion } from '../app/layoutArchive';
+import { copyImportedLayoutInputs, loadImportedLayoutInputs, saveImportedLayoutInputs } from '../app/importedLayoutInputs';
+import type { ImportedLayoutInputs } from '../app/importedLayoutInputs';
+import { pointInRegion, polygonBounds, polygonPoints, polygonSelfIntersects, regionAreaPx2 } from '../app/regionGeometry';
 
 type PixelPoint = { x: number; y: number };
 type RegionType = 'main_warehouse' | 'transfer_warehouse' | 'supermarket' | 'line_side' | 'wip' | 'high_bay' | 'production_line' | 'crane_caution';
-type DraftRegion = { id: string; name: string; type: RegionType; start: PixelPoint; end: PixelPoint; overrideAreaM2?: number };
+type DraftRegion = { id: string; name: string; type: RegionType; start: PixelPoint; end: PixelPoint; vertices?: PixelPoint[]; overrideAreaM2?: number };
 type ObjectPointType = 'warehouse_origin' | 'production_station' | 'delivery_point' | 'route_node' | 'door';
 type DraftObjectPoint = { id: string; name: string; type: ObjectPointType; position: PixelPoint };
 type CandidatePoint = DraftObjectPoint & { reason: string };
@@ -31,6 +34,7 @@ const regionTypes: { value: RegionType; label: string }[] = [
 ];
 type ImportedLayoutDraft = {
   documentId?: string;
+  archiveName?: string;
   fileName: string;
   dataUrl: string;
   width: number;
@@ -51,42 +55,6 @@ type ImportedLayoutDraft = {
   unitName?: string;
   savedAt: string;
 };
-
-function openDraftDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function readDraft(): Promise<ImportedLayoutDraft | null> {
-  const db = await openDraftDatabase();
-  try {
-    return await new Promise((resolve, reject) => {
-      const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(DRAFT_ID);
-      request.onsuccess = () => resolve((request.result as ImportedLayoutDraft | undefined) ?? null);
-      request.onerror = () => reject(request.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-async function writeDraft(draft: ImportedLayoutDraft): Promise<void> {
-  const db = await openDraftDatabase();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      transaction.objectStore(STORE_NAME).put(draft, DRAFT_ID);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-    });
-  } finally {
-    db.close();
-  }
-}
 
 async function readImage(file: File): Promise<Pick<ImportedLayoutDraft, 'dataUrl' | 'width' | 'height'>> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -273,13 +241,29 @@ function suggestPoints(draft: ImportedLayoutDraft): CandidatePoint[] {
   for (const region of draft.regions ?? []) {
     const left = Math.min(region.start.x, region.end.x), right = Math.max(region.start.x, region.end.x);
     const top = Math.min(region.start.y, region.end.y), bottom = Math.max(region.start.y, region.end.y);
-    const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    const boxCenter = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    const interior = [boxCenter, ...Array.from({ length: 9 * 9 }, (_, index) => ({
+      x: left + (index % 9 + .5) / 9 * (right - left),
+      y: top + (Math.floor(index / 9) + .5) / 9 * (bottom - top),
+    }))].filter((point) => pointInRegion(point, region));
+    const center = interior.sort((a, b) => Math.hypot(a.x - boxCenter.x, a.y - boxCenter.y) -
+      Math.hypot(b.x - boxCenter.x, b.y - boxCenter.y))[0] ?? boxCenter;
     const nearest = nearestAislePoint(center, aisles);
     const dx = (nearest?.x ?? center.x) - center.x, dy = (nearest?.y ?? center.y) - center.y;
-    const t = dx || dy ? Math.min(dx ? (right - left) / 2 / Math.abs(dx) : Infinity, dy ? (bottom - top) / 2 / Math.abs(dy) : Infinity) : 0;
-    const edge = { x: center.x + dx * t, y: center.y + dy * t };
+    const t = dx || dy ? Math.min(dx > 0 ? (right - center.x) / dx : dx < 0 ? (left - center.x) / dx : Infinity,
+      dy > 0 ? (bottom - center.y) / dy : dy < 0 ? (top - center.y) / dy : Infinity) : 0;
+    let edge = { x: center.x + dx * t, y: center.y + dy * t };
+    if (!pointInRegion(edge, region)) {
+      let inside = 0, outside = 1;
+      for (let i = 0; i < 20; i++) {
+        const middle = (inside + outside) / 2;
+        const candidate = { x: center.x + (edge.x - center.x) * middle, y: center.y + (edge.y - center.y) * middle };
+        if (pointInRegion(candidate, region)) inside = middle; else outside = middle;
+      }
+      edge = { x: center.x + (edge.x - center.x) * inside, y: center.y + (edge.y - center.y) * inside };
+    }
     const add = (type: ObjectPointType, position: PixelPoint, reason: string) => {
-      if (existing.some((p) => p.type === type && p.position.x >= left && p.position.x <= right && p.position.y >= top && p.position.y <= bottom)) return;
+      if (existing.some((p) => p.type === type && pointInRegion(p.position, region))) return;
       points.push({ id: crypto.randomUUID(), name: region.name + ' · ' + (pointTypes.find((p) => p.value === type)?.label ?? '点位'), type, position, reason });
     };
     if (['main_warehouse', 'transfer_warehouse', 'supermarket', 'high_bay'].includes(region.type))
@@ -295,11 +279,20 @@ function suggestPoints(draft: ImportedLayoutDraft): CandidatePoint[] {
 export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => void }) {
   const activeImportedLayout = useScenarioStore((state) => state.activeImportedLayout);
   const setActiveImportedLayout = useScenarioStore((state) => state.setActiveImportedLayout);
+  const adoptedPhysicalLayout = useScenarioStore((state) => state.adoptedPhysicalLayout);
+  const setAdoptedPhysicalLayout = useScenarioStore((state) => state.setAdoptedPhysicalLayout);
   const [draft, setDraft] = useState<ImportedLayoutDraft | null>(null);
+  const [archiveEntries, setArchiveEntries] = useState<LayoutArchiveEntry[]>([]);
+  const [archiveVersions, setArchiveVersions] = useState<LayoutArchiveVersion<PageAnnotations>[]>([]);
+  const [adoptedRevisions, setAdoptedRevisions] = useState<PhysicalLayoutRevision[]>([]);
+  const [adoptionIssues, setAdoptionIssues] = useState<string[]>([]);
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const [showArchive, setShowArchive] = useState(false);
+  const [versionLabel, setVersionLabel] = useState('');
   const [candidatePoints, setCandidatePoints] = useState<CandidatePoint[]>([]);
   const [message, setMessage] = useState('尚未导入新 Layout');
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<'pan' | 'measure' | 'region' | 'point' | 'line' | 'opening'>('pan');
+  const [mode, setMode] = useState<'pan' | 'measure' | 'region' | 'polygon' | 'point' | 'line' | 'opening'>('pan');
   const [detailTab, setDetailTab] = useState<'regions' | 'lines' | 'points'>('regions');
   const [showAllRouteIssues, setShowAllRouteIssues] = useState(false);
   const [hoveredRouteIssueId, setHoveredRouteIssueId] = useState<string | null>(null);
@@ -318,6 +311,9 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [cursorPoint, setCursorPoint] = useState<PixelPoint | null>(null);
   const objectRowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const objectListRef = useRef<HTMLDivElement>(null);
+  const pointRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const pointListRef = useRef<HTMLDivElement>(null);
   const pointDrag = useRef<{ id: string; clientX: number; clientY: number; position: PixelPoint } | null>(null);
   const vertexDrag = useRef<{ id: string; clientX: number; clientY: number; position: PixelPoint } | null>(null);
   const [vertexPreview, setVertexPreview] = useState<{ id: string; position: PixelPoint } | null>(null);
@@ -325,6 +321,7 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
   const [regionType, setRegionType] = useState<RegionType>('main_warehouse');
   const [regionName, setRegionName] = useState('');
   const [regionStart, setRegionStart] = useState<PixelPoint | null>(null);
+  const [polygonDraft, setPolygonDraft] = useState<PixelPoint[]>([]);
   const [regionRepositionId, setRegionRepositionId] = useState<string | null>(null);
   const [calibrationBackup, setCalibrationBackup] = useState<{ points: PixelPoint[]; knownDistanceM: number | null } | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -351,36 +348,277 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
   }, [Boolean(draft)]);
 
   useEffect(() => {
-    const row = hoveredObjectId ? objectRowRefs.current[hoveredObjectId] : null;
-    const list = row?.parentElement;
+    const targetId = hoveredObjectId ?? selectedObjectId;
+    const row = targetId ? objectRowRefs.current[targetId] : null;
+    const list = objectListRef.current;
+    if (!row || !list) return;
+    const listBounds = list.getBoundingClientRect();
+    const rowBounds = row.getBoundingClientRect();
+    if (rowBounds.top < listBounds.top || rowBounds.bottom > listBounds.bottom) {
+      const rowCenter = (rowBounds.top + rowBounds.bottom) / 2;
+      const listCenter = (listBounds.top + listBounds.bottom) / 2;
+      list.scrollTo({ top: list.scrollTop + rowCenter - listCenter, behavior: 'smooth' });
+    }
+  }, [hoveredObjectId, selectedObjectId]);
+
+  useEffect(() => {
+    if (detailTab !== 'points') return;
+    const row = hoveredObjectId ? pointRowRefs.current[hoveredObjectId] : null;
+    const list = pointListRef.current;
     if (!row || !list) return;
     const listBounds = list.getBoundingClientRect();
     const rowBounds = row.getBoundingClientRect();
     if (rowBounds.top < listBounds.top) list.scrollTop -= listBounds.top - rowBounds.top;
     else if (rowBounds.bottom > listBounds.bottom) list.scrollTop += rowBounds.bottom - listBounds.bottom;
-  }, [hoveredObjectId]);
+  }, [hoveredObjectId, detailTab]);
 
   useEffect(() => {
-    readDraft().then((saved) => {
-      if (saved) {
-        setDraft({ ...saved, documentId: saved.documentId ?? crypto.randomUUID(), ...normalizeAutoLineNames(normalizeWallVertices(saved.lines ?? []), saved.deletedLines ?? []),
-          pageDrafts: Object.fromEntries(Object.entries(saved.pageDrafts ?? {}).map(([page, annotations]) =>
-            [page, { ...annotations, ...normalizeAutoLineNames(normalizeWallVertices(annotations.lines ?? []), annotations.deletedLines ?? []) }])) });
-        setMessage(`已恢复导入草稿 · ${saved.fileName}`);
+    const loadArchive = async () => {
+      // Keep the v1 single-draft store untouched as a migration safety copy.
+      const legacy = await readLegacyLayout<ImportedLayoutDraft>();
+      if (legacy) {
+        const migrated = { ...legacy, documentId: legacy.documentId ?? 'legacy-current', archiveName: legacy.archiveName || legacy.fileName };
+        if (!await readArchiveLayout(migrated.documentId)) await saveArchiveLayout(migrated);
       }
-    }).catch(() => setMessage('本机草稿读取失败；可以重新导入文件')).finally(() => { loadComplete.current = true; });
+      const entries = await listArchiveLayouts();
+      setArchiveEntries(entries);
+      const selected = entries.find((entry) => entry.documentId === selectedArchiveId()) ?? entries[0];
+      if (!selected) return;
+      const saved = await readArchiveLayout<ImportedLayoutDraft>(selected.documentId);
+      if (!saved) return;
+      selectArchiveId(selected.documentId);
+      setDraft({ ...saved, ...normalizeAutoLineNames(normalizeWallVertices(saved.lines ?? []), saved.deletedLines ?? []),
+        pageDrafts: Object.fromEntries(Object.entries(saved.pageDrafts ?? {}).map(([page, annotations]) =>
+          [page, { ...annotations, ...normalizeAutoLineNames(normalizeWallVertices(annotations.lines ?? []), annotations.deletedLines ?? []) }])) });
+      setArchiveVersions(await listArchiveVersions<PageAnnotations>(selected.documentId));
+      setAdoptedRevisions(await listArchiveAdoptions<PhysicalLayoutRevision>(selected.documentId));
+      setMessage(`已恢复 Layout 档案 · ${selected.name}`);
+    };
+    loadArchive().catch((error) => setMessage(error instanceof Error ? error.message : 'Layout 档案库读取失败'))
+      .finally(() => { loadComplete.current = true; });
   }, []);
 
   useEffect(() => {
-    if (!draft || !loadComplete.current) return;
+    if (!draft?.documentId || !loadComplete.current) return;
     const saved = { ...draft, savedAt: new Date().toISOString() };
-    saveQueue.current = saveQueue.current.catch(() => undefined).then(() => writeDraft(saved));
-    saveQueue.current.then(() => setMessage(`已自动保存导入草稿 · ${saved.fileName}`))
-      .catch(() => setMessage('自动保存失败；请检查浏览器存储空间'));
+    saveQueue.current = saveQueue.current.catch(() => undefined).then(async () => {
+      const entry = await saveArchiveLayout(saved);
+      setArchiveEntries((current) => [entry, ...current.filter((item) => item.documentId !== entry.documentId)]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    });
+    saveQueue.current.then(() => setMessage(`已自动保存 Layout 档案 · ${saved.archiveName || saved.fileName}`))
+      .catch(() => setMessage('Layout 档案保存失败；请检查浏览器存储空间'));
   }, [draft]);
 
+  const downloadArchiveBackup = async (layoutDraft: ImportedLayoutDraft, versions: LayoutArchiveVersion<PageAnnotations>[], adoptions: PhysicalLayoutRevision[], suffix = '') => {
+    const { pdfBytes, ...layout } = layoutDraft;
+    const pdfDataUrl = pdfBytes ? await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([pdfBytes], { type: 'application/pdf' }));
+    }) : null;
+    const payload = { schemaVersion: 'demo2-layout-archive-backup-v1', exportedAt: new Date().toISOString(), layout, pdfDataUrl, versions, adoptions,
+      physicalInputs: layoutDraft.documentId ? loadImportedLayoutInputs(layoutDraft.documentId) : null };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(layoutDraft.archiveName || layoutDraft.fileName).replace(/[\/:*?"<>|]/g, '_')}${suffix}-layout-backup.json`;
+    document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const exportArchiveBackup = async () => {
+    if (!draft?.documentId || busy) return;
+    setBusy(true);
+    try {
+      await saveQueue.current;
+      const versions = await listArchiveVersions<PageAnnotations>(draft.documentId);
+      const adoptions = await listArchiveAdoptions<PhysicalLayoutRevision>(draft.documentId);
+      await downloadArchiveBackup(draft, versions, adoptions);
+      setMessage(`已发起 ${draft.archiveName || draft.fileName} 的备份下载；请检查浏览器下载列表`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : '备份导出失败'); }
+    finally { setBusy(false); }
+  };
+
+  const importArchiveBackup = async (file?: File) => {
+    if (!file || busy) return;
+    setBusy(true);
+    try {
+      await saveQueue.current;
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object') throw new Error('备份文件格式无效');
+      const backup = parsed as { schemaVersion?: string; layout?: Partial<ImportedLayoutDraft>; pdfDataUrl?: string | null; versions?: LayoutArchiveVersion<PageAnnotations>[]; adoptions?: PhysicalLayoutRevision[]; physicalInputs?: ImportedLayoutInputs | null };
+      const source = backup.layout;
+      if (backup.schemaVersion !== 'demo2-layout-archive-backup-v1' || !source || typeof source.fileName !== 'string' ||
+          typeof source.dataUrl !== 'string' || typeof source.width !== 'number' || typeof source.height !== 'number' ||
+          !Array.isArray(source.points) || !Array.isArray(source.regions) || !Array.isArray(source.objectPoints) || !Array.isArray(source.lines) ||
+          (source.sourceKind === 'pdf' && (!backup.pdfDataUrl?.startsWith('data:application/pdf;base64,') || !source.pdfPageCount)))
+        throw new Error('备份缺少原图、页面或标注数据，未导入');
+      const pdfBytes = backup.pdfDataUrl ? Uint8Array.from(atob(backup.pdfDataUrl.slice(backup.pdfDataUrl.indexOf(',') + 1)),
+        (character) => character.charCodeAt(0)).buffer : undefined;
+      const next: ImportedLayoutDraft = { ...source as ImportedLayoutDraft, documentId: crypto.randomUUID(),
+        archiveName: `${source.archiveName || source.fileName} · 导入副本`, pdfBytes, savedAt: new Date().toISOString() };
+      const entry = await saveArchiveLayout(next);
+      if (backup.physicalInputs?.schemaVersion === 'demo2-layout-inputs-v1' &&
+          Array.isArray(backup.physicalInputs.materials) && Array.isArray(backup.physicalInputs.resources))
+        saveImportedLayoutInputs({ ...backup.physicalInputs, documentId: entry.documentId });
+      for (const sourceVersion of Array.isArray(backup.versions) ? backup.versions : []) {
+        if (!sourceVersion || !Number.isInteger(sourceVersion.version) || !sourceVersion.pages) continue;
+        await saveArchiveVersion({ ...sourceVersion, id: `${entry.documentId}:v${sourceVersion.version}`,
+          documentId: entry.documentId });
+      }
+      for (const adoption of Array.isArray(backup.adoptions) ? backup.adoptions : []) {
+        if (!adoption || !Number.isInteger(adoption.revision) || !adoption.layout || adoption.status !== 'geometry_adopted') continue;
+        const id = `${entry.documentId}:physical-r${adoption.revision}`;
+        await saveArchiveAdoption({ ...adoption, id, documentId: entry.documentId,
+          layout: { ...adoption.layout, documentId: entry.documentId, adoptedRevisionId: id },
+          metricGeometry: adoption.metricGeometry ?? toMetricPhysicalGeometry(adoption.layout) });
+      }
+      setArchiveEntries((current) => [entry, ...current]);
+      setDraft(next); selectArchiveId(entry.documentId);
+      setArchiveVersions(await listArchiveVersions<PageAnnotations>(entry.documentId));
+      setAdoptedRevisions(await listArchiveAdoptions<PhysicalLayoutRevision>(entry.documentId)); setAdoptionIssues([]);
+      setActiveImportedLayout(projectImportedDraft(next));
+      setMode('pan'); setViewMode('source'); setZoom(1); setPan({ x: 0, y: 0 });
+      setMessage(`已导入备份为独立档案 · ${entry.name}`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : '备份导入失败'); }
+    finally { setBusy(false); }
+  };
+
+  const switchArchive = async (documentId: string) => {
+    if (busy || draft?.documentId === documentId) return;
+    setBusy(true);
+    try {
+      await saveQueue.current;
+      if (draft?.documentId) await saveArchiveLayout({ ...draft, savedAt: new Date().toISOString() });
+      const next = await readArchiveLayout<ImportedLayoutDraft>(documentId);
+      if (!next) throw new Error('找不到该 Layout 档案');
+      setDraft(next);
+      selectArchiveId(documentId);
+      setArchiveVersions(await listArchiveVersions<PageAnnotations>(documentId));
+      setAdoptedRevisions(await listArchiveAdoptions<PhysicalLayoutRevision>(documentId));
+      setAdoptionIssues([]);
+      setMode('pan'); setViewMode('source'); setZoom(1); setPan({ x: 0, y: 0 });
+      setRegionStart(null); setLineStart(null); setSelectedObjectId(null); setHoveredObjectId(null);
+      setActiveImportedLayout(projectImportedDraft(next));
+      setMessage(`已打开 Layout 档案 · ${next.archiveName || next.fileName}`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : '切换档案失败'); }
+    finally { setBusy(false); }
+  };
+
+  const createArchiveVersion = async () => {
+    if (!draft?.documentId || busy) return;
+    setBusy(true);
+    try {
+      await saveQueue.current;
+      const previous = await listArchiveVersions<PageAnnotations>(draft.documentId);
+      const version = (previous[0]?.version ?? 0) + 1;
+      const savedAt = new Date().toISOString();
+      const snapshot: LayoutArchiveVersion<PageAnnotations> = {
+        id: `${draft.documentId}:v${version}`, documentId: draft.documentId, version,
+        label: versionLabel.trim() || `版本 ${version}`, savedAt, pageNumber: draft.pdfPage ?? 1,
+        pages: { ...(draft.pageDrafts ?? {}), [draft.pdfPage ?? 1]: currentAnnotations(draft) },
+      };
+      await saveArchiveVersion(snapshot);
+      setArchiveVersions([snapshot, ...previous]);
+      setVersionLabel('');
+      try {
+        await downloadArchiveBackup(draft, [snapshot, ...previous], await listArchiveAdoptions<PhysicalLayoutRevision>(draft.documentId), `-v${version}`);
+        setMessage(`已冻结 Layout v${version}，并发起备份下载；请检查浏览器下载列表`);
+      } catch {
+        setMessage(`Layout v${version} 已保存在浏览器；备份下载失败，请点“导出当前档案备份”重试`);
+      }
+    } catch (error) { setMessage(error instanceof Error ? error.message : '版本保存失败'); }
+    finally { setBusy(false); }
+  };
+
+  const adoptFrozenVersion = async (snapshot: LayoutArchiveVersion<PageAnnotations>) => {
+    if (!draft?.documentId || busy) return;
+    setBusy(true);
+    setAdoptionIssues([]);
+    try {
+      await saveQueue.current;
+      const annotations = snapshot.pages[snapshot.pageNumber];
+      if (!annotations) throw new Error('冻结版本缺少目标页标注');
+      const image = snapshot.pageNumber !== (draft.pdfPage ?? 1) && draft.pdfBytes
+        ? await renderPdfPage(draft.pdfBytes, snapshot.pageNumber)
+        : { width: draft.width, height: draft.height };
+      const projected = projectImportedDraft({ ...draft, ...annotations, width: image.width, height: image.height,
+        pdfPage: snapshot.pageNumber });
+      if (!projected) throw new Error('此版本缺少有效标尺，不能采纳');
+      const issues = validatePhysicalLayout(projected);
+      const blockers = issues.filter((issue) => issue.severity === 'blocker');
+      if (blockers.length) {
+        setAdoptionIssues(blockers.map((issue) => issue.message));
+        setMessage(`采纳被阻止：${blockers.length} 项物理定义需修正；冻结版本保持不变`);
+        return;
+      }
+      const previous = await listArchiveAdoptions<PhysicalLayoutRevision>(draft.documentId);
+      const revision = (previous[0]?.revision ?? 0) + 1;
+      const id = `${draft.documentId}:physical-r${revision}`;
+      const accepted: PhysicalLayoutRevision = {
+        id, documentId: draft.documentId, sourceVersion: snapshot.version, revision,
+        adoptedAt: new Date().toISOString(), status: 'geometry_adopted',
+        layout: { ...projected, adoptedRevisionId: id },
+        metricGeometry: toMetricPhysicalGeometry(projected),
+        reviewIssues: issues.filter((issue) => issue.severity === 'review'),
+      };
+      await saveArchiveAdoption(accepted);
+      setAdoptedRevisions([accepted, ...previous]);
+      const localSaved = setAdoptedPhysicalLayout(accepted);
+      setActiveImportedLayout(accepted.layout);
+      let backupStarted = false;
+      try {
+        await downloadArchiveBackup(draft, await listArchiveVersions<PageAnnotations>(draft.documentId),
+          [accepted, ...previous], `-r${revision}`);
+        backupStarted = true;
+      } catch { /* Adoption is durable in IndexedDB even if the browser blocks the download. */ }
+      setMessage(!localSaved
+        ? `物理场景 r${revision} 已入档案，但当前浏览器生效选择保存失败；请检查存储空间`
+        : backupStarted
+          ? `已采纳物理场景 r${revision} 并发起备份下载；${accepted.reviewIssues.length} 项待复核，物料/运力映射仍待完成`
+          : `物理场景 r${revision} 已入档案；备份下载失败，请手动导出当前档案备份`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : '物理场景采纳失败'); }
+    finally { setBusy(false); }
+  };
+
+  const viewAdoptedRevision = (revision: PhysicalLayoutRevision) => {
+    setAdoptedPhysicalLayout(revision);
+    setActiveImportedLayout(revision.layout);
+    setMessage(`已选择物理场景 r${revision.revision}；物料与运输任务尚未映射`);
+    onOpenPlane?.();
+  };
+
+  const copyArchiveVersion = async (snapshot: LayoutArchiveVersion<PageAnnotations>) => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try {
+      await saveQueue.current;
+      const page = snapshot.pageNumber;
+      const current = snapshot.pages[page];
+      if (!current) throw new Error('版本缺少当前页标注');
+      const image = page !== (draft.pdfPage ?? 1) && draft.pdfBytes
+        ? await renderPdfPage(draft.pdfBytes, page) : { dataUrl: draft.dataUrl, width: draft.width, height: draft.height };
+      const next: ImportedLayoutDraft = {
+        ...draft, ...current, dataUrl: image.dataUrl, width: image.width, height: image.height,
+        documentId: crypto.randomUUID(), archiveName: `${draft.archiveName || draft.fileName} · ${snapshot.label} 副本`,
+        pdfPage: page, pageDrafts: Object.fromEntries(Object.entries(snapshot.pages).filter(([number]) => Number(number) !== page)),
+        savedAt: new Date().toISOString(),
+      };
+      const entry = await saveArchiveLayout(next);
+      copyImportedLayoutInputs(draft.documentId!, entry.documentId);
+      setArchiveEntries((existing) => [entry, ...existing]);
+      setDraft(next); selectArchiveId(entry.documentId); setArchiveVersions([]); setAdoptedRevisions([]); setAdoptionIssues([]);
+      setActiveImportedLayout(projectImportedDraft(next));
+      setMode('pan'); setViewMode('source'); setZoom(1); setPan({ x: 0, y: 0 });
+      setMessage(`已从 v${snapshot.version} 建立新档案；原版本和原草稿均保留`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : '创建版本副本失败'); }
+    finally { setBusy(false); }
+  };
+
   useEffect(() => {
-    if (!draft || !activeImportedLayout || !sameImportedPage(activeImportedLayout, draft)) return;
+    if (!draft || !activeImportedLayout || activeImportedLayout.adoptedRevisionId || !sameImportedPage(activeImportedLayout, draft)) return;
     const projection = projectImportedDraft(draft);
     if (projection) setActiveImportedLayout(projection);
   }, [draft, activeImportedLayout?.documentId, activeImportedLayout?.pageNumber, setActiveImportedLayout]);
@@ -395,21 +633,49 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
   };
 
   useEffect(() => {
-    if (mode !== 'region') { setRegionRepositionId(null); setRegionStart(null); }
+    if (mode !== 'region' && mode !== 'polygon') { setRegionRepositionId(null); setRegionStart(null); setPolygonDraft([]); }
   }, [mode]);
 
   const updateRegion = (id: string, patch: Partial<DraftRegion>) => {
     setDraft((current) => current ? { ...current, regions: (current.regions ?? []).map((region) => region.id === id ? { ...region, ...patch } : region) } : current);
   };
-  const startRegionReposition = (region: DraftRegion) => {
+  const startRegionReposition = (region: DraftRegion, shape: 'region' | 'polygon' = 'region') => {
     setRegionRepositionId(region.id);
     setRegionStart(null);
+    setPolygonDraft([]);
     setSelectedObjectId(region.id);
     setDetailTab('regions');
     setViewMode('source');
-    setMode('region');
-    setMessage(`重新框选 ${region.name}：请在原图上点矩形第一角和第二角`);
+    setMode(shape);
+    setMessage(`重画 ${region.name}：${shape === 'polygon' ? '依次点击轮廓拐角，至少 3 点，最后点“完成多边形”' : '请在原图上点矩形第一角和第二角'}`);
     viewportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const finishPolygon = (points: PixelPoint[]) => {
+    if (!draft || points.length < 3) { setMessage('多边形至少需要 3 个顶点'); return; }
+    if (polygonSelfIntersects(points) || regionAreaPx2({ start: points[0], end: points[1], vertices: points }) < 9) {
+      setMessage('轮廓交叉或面积太小；请退回上一角后重试'); return;
+    }
+    const bounds = polygonBounds(points);
+    if (regionRepositionId) {
+      const existing = (draft.regions ?? []).find((region) => region.id === regionRepositionId);
+      if (existing) {
+        updateRegion(existing.id, { ...bounds, vertices: points, overrideAreaM2: undefined });
+        setSelectedObjectId(existing.id);
+        setMessage(`已将 ${existing.name} 重画为多边形；面积按实际轮廓计算`);
+      }
+      setRegionRepositionId(null);
+      setMode('pan');
+    } else {
+      const typeLabel = regionTypes.find((item) => item.value === regionType)?.label ?? '区域';
+      const region: DraftRegion = { id: crypto.randomUUID(), name: regionName.trim() || `${typeLabel} ${(draft.regions ?? []).length + 1}`,
+        type: regionType, ...bounds, vertices: points };
+      setDraft({ ...draft, regions: [...(draft.regions ?? []), region] });
+      setSelectedObjectId(region.id);
+      setDetailTab('regions');
+      setRegionName('');
+    }
+    setPolygonDraft([]);
   };
 
   const importFile = async (file?: File) => {
@@ -425,10 +691,17 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
       const pdfBytes = isPdf ? await file.arrayBuffer() : undefined;
       const image = pdfBytes ? await renderPdfPage(pdfBytes, 1) : await readImage(file);
       const pageCount = 'pageCount' in image && typeof image.pageCount === 'number' ? image.pageCount : undefined;
-      setDraft({ documentId: crypto.randomUUID(), fileName: file.name, dataUrl: image.dataUrl, width: image.width, height: image.height,
+      await saveQueue.current;
+      const nextDraft: ImportedLayoutDraft = { documentId: crypto.randomUUID(), archiveName: file.name, fileName: file.name, dataUrl: image.dataUrl, width: image.width, height: image.height,
         sourceKind: isPdf ? 'pdf' : 'image', pdfBytes, pdfPage: isPdf ? 1 : undefined,
         pdfPageCount: pageCount,
-        points: [], knownDistanceM: null, regions: [], objectPoints: [], lines: [], deletedLines: [], pageDrafts: {}, buildingName: '', floorLabel: '', unitName: '', savedAt: new Date().toISOString() });
+        points: [], knownDistanceM: null, regions: [], objectPoints: [], lines: [], deletedLines: [], pageDrafts: {}, buildingName: '', floorLabel: '', unitName: '', savedAt: new Date().toISOString() };
+      const entry = await saveArchiveLayout(nextDraft);
+      setArchiveEntries((current) => [entry, ...current]);
+      setDraft(nextDraft);
+      selectArchiveId(entry.documentId);
+      setArchiveVersions([]); setAdoptedRevisions([]); setAdoptionIssues([]);
+      setActiveImportedLayout(null);
       setZoom(1);
       setPan({ x: 0, y: 0 });
       setMode('pan');
@@ -487,6 +760,12 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
     const y = Math.max(0, Math.min(draft.height, (event.clientY - bounds.top) / bounds.height * draft.height));
     const point = { x, y };
     if (mode === 'opening') { setMessage('请直接点击红色墙段放置门洞'); return; }
+    if (mode === 'polygon') {
+      const snap = 8 / Math.max(bounds.width, 1) * draft.width;
+      if (polygonDraft.length >= 3 && Math.hypot(point.x - polygonDraft[0].x, point.y - polygonDraft[0].y) <= snap) finishPolygon(polygonDraft);
+      else setPolygonDraft([...polygonDraft, point]);
+      return;
+    }
     if (mode === 'point') {
       const nextIndex = (draft.objectPoints ?? []).length + 1;
       const label = pointTypes.find((item) => item.value === pointType)?.label ?? '点位';
@@ -548,7 +827,7 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
     if (regionRepositionId) {
       const existing = (draft.regions ?? []).find((region) => region.id === regionRepositionId);
       if (existing) {
-        updateRegion(existing.id, { start: regionStart, end: point, overrideAreaM2: undefined });
+        updateRegion(existing.id, { start: regionStart, end: point, vertices: undefined, overrideAreaM2: undefined });
         setSelectedObjectId(existing.id);
         setMessage(`已重画 ${existing.name} 的矩形范围；面积已按标尺重新计算`);
       }
@@ -687,8 +966,7 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
     if (hoveredRouteIssue.objectKind === 'region') return hoveredRouteIssue.objectId === region.id;
     if (hoveredRouteIssue.objectKind === 'point') {
       const point = (draft?.objectPoints ?? []).find((item) => item.id === hoveredRouteIssue.objectId)?.position;
-      return !!point && point.x >= Math.min(region.start.x, region.end.x) && point.x <= Math.max(region.start.x, region.end.x)
-        && point.y >= Math.min(region.start.y, region.end.y) && point.y <= Math.max(region.start.y, region.end.y);
+      return !!point && pointInRegion(point, region);
     }
     if (hoveredRouteIssue.id.startsWith('production:') && region.type === 'production_line') {
       const aisle = (draft?.lines ?? []).find((line) => line.id === hoveredRouteIssue.objectId);
@@ -751,32 +1029,96 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
       <span className="imported-layout-status">{message}</span>
     </div>
     <p className="imported-layout-note">每张图纸独立保存标尺和空间对象。画墙可连续点转角、回到起点闭合；选中墙段可开门。通道是候选中心线，门与路线仍未接入计算。</p>
-    <div className="imported-layout-toolbar">
-      <label className="imported-layout-upload">导入 Layout（PDF / PNG / JPG）<input type="file" accept="application/pdf,.pdf,image/png,image/jpeg" disabled={busy} onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
-      <button type="button" className={mode === 'pan' ? 'active' : ''} onClick={() => { setMode('pan'); finishWall(); }} disabled={!draft}>拖动查看</button>
-      <button type="button" className={mode === 'measure' ? 'active' : ''} onClick={() => { setMode('measure'); setRegionStart(null); finishWall(); }} disabled={!draft}>两点标尺</button>
-      <button type="button" className={mode === 'region' ? 'active' : ''} onClick={() => { setMode('region'); finishWall(); }} disabled={!draft || !metersPerPixel}>矩形区域</button>
-      <button type="button" className={mode === 'point' ? 'active' : ''} onClick={() => { setMode('point'); setRegionStart(null); finishWall(); }} disabled={!draft || !metersPerPixel}>添加点位</button>
-      <button type="button" className={mode === 'line' && lineType === 'wall' ? 'active' : ''} onClick={() => { setMode('line'); setLineType('wall'); setRegionStart(null); finishWall(); }} disabled={!draft || !metersPerPixel}>画墙</button>
-      <button type="button" className={mode === 'line' && lineType === 'aisle' ? 'active' : ''} onClick={() => { setMode('line'); setLineType('aisle'); setRegionStart(null); finishWall(); }} disabled={!draft || !metersPerPixel}>画通道</button>
-      <button type="button" className={mode === 'opening' ? 'active' : ''} onClick={() => { setMode('opening'); setRegionStart(null); finishWall(); setMessage('开门模式：直接点击墙段；可连续放置'); }} disabled={!draft || !metersPerPixel}>开门</button>
-      <button type="button" onClick={() => setZoom((value) => Math.min(8, Math.round((value + 0.25) * 100) / 100))} disabled={!draft}>放大 +</button>
-      <button type="button" onClick={() => setZoom((value) => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))} disabled={!draft}>缩小 −</button>
-      <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} disabled={!draft}>复位视图</button>
-      {draft && <span className="imported-layout-zoom">{draft.width >= draft.height ? '横向' : '纵向'} · {Math.round(zoom * 100)}%</span>}
+    <section className="layout-archive" aria-label="Layout 档案库">
+      <div className="layout-archive-topline">
+        <div><strong>Layout 档案库 · {archiveEntries.length} 份</strong>
+          <span>{draft ? `当前：${draft.archiveName || draft.fileName} · 第 ${draft.pdfPage ?? 1} 页 · 已冻结 ${archiveVersions.length} 版` : '导入首份 Layout 建立档案'}</span></div>
+        <button type="button" aria-expanded={showArchive} onClick={() => setShowArchive((value) => !value)}>{showArchive ? '收起档案库' : '打开档案库'}</button>
+      </div>
+      {showArchive && <div className="layout-archive-body">
+        <div className="layout-archive-actions">
+          <label>搜索档案 <input value={archiveSearch} onChange={(event) => setArchiveSearch(event.target.value)} placeholder="名称或原始文件名" /></label>
+          {draft && <label>当前档案名称 <input value={draft.archiveName ?? draft.fileName} onChange={(event) => setDraft({ ...draft, archiveName: event.target.value })}
+            onBlur={() => { if (!draft.archiveName?.trim()) setDraft({ ...draft, archiveName: draft.fileName }); }} /></label>}
+          <div className="layout-archive-backup-actions">
+            <button type="button" disabled={!draft || busy} onClick={() => void exportArchiveBackup()}>导出当前档案备份</button>
+            <label className="layout-archive-backup-import">导入档案备份<input type="file" accept="application/json,.json" disabled={busy}
+              onChange={(event) => { void importArchiveBackup(event.target.files?.[0]); event.target.value = ''; }} /></label>
+          </div>
+        </div>
+        <div className="layout-archive-list" role="list" aria-label="已存 Layout">
+          {archiveEntries.filter((entry) => `${entry.name} ${entry.fileName}`.toLowerCase().includes(archiveSearch.trim().toLowerCase())).map((entry) =>
+            <div key={entry.documentId} role="listitem" className={`layout-archive-item ${draft?.documentId === entry.documentId ? 'is-current' : ''}`}>
+              <div><strong>{entry.name}</strong><span>{entry.fileName} · {entry.pageCount} 页 · 更新于 {new Date(entry.updatedAt).toLocaleString('zh-CN')}</span></div>
+              <button type="button" disabled={busy || draft?.documentId === entry.documentId} onClick={() => void switchArchive(entry.documentId)}>
+                {draft?.documentId === entry.documentId ? '当前档案' : '打开编辑'}
+              </button>
+            </div>)}
+          {!archiveEntries.some((entry) => `${entry.name} ${entry.fileName}`.toLowerCase().includes(archiveSearch.trim().toLowerCase())) && <p>没有匹配的 Layout 档案。</p>}
+        </div>
+        {draft && <div className="layout-archive-versions">
+          <div className="layout-archive-version-create"><strong>当前档案的冻结版本</strong>
+            <input aria-label="版本名称" value={versionLabel} onChange={(event) => setVersionLabel(event.target.value)} placeholder="版本名称（可选）" />
+            <button type="button" disabled={busy} onClick={() => void createArchiveVersion()}>保存当前版本并下载备份</button>
+          </div>
+          <p>保存版本时同时写入浏览器并下载一份 JSON 备份；请检查浏览器下载列表。旧版继续编辑会创建新档案。</p>
+          {archiveVersions.map((version) => <div key={version.id} className="layout-archive-version-row">
+            <span><strong>v{version.version} · {version.label}</strong> · {new Date(version.savedAt).toLocaleString('zh-CN')} · {Object.keys(version.pages).length} 页</span>
+            <div className="layout-archive-version-buttons">
+              <button type="button" disabled={busy} onClick={() => void adoptFrozenVersion(version)}>校验并采纳物理场景</button>
+              <button type="button" disabled={busy} onClick={() => void copyArchiveVersion(version)}>从此版创建副本</button>
+            </div>
+          </div>)}
+          {adoptionIssues.length > 0 && <div className="layout-archive-adoption-issues" role="alert"><strong>采纳前需修正</strong>
+            <ul>{adoptionIssues.map((issue, index) => <li key={`${index}-${issue}`}>{issue}</li>)}</ul>
+          </div>}
+          {adoptedRevisions.length > 0 && <div className="layout-archive-adopted-list"><strong>已采纳物理版本</strong>
+            {adoptedRevisions.map((revision) => <div key={revision.id} className="layout-archive-version-row">
+              <span><strong>r{revision.revision}</strong> · 来自 v{revision.sourceVersion} · 第 {revision.layout.pageNumber} 页 · {revision.reviewIssues.length} 项待复核</span>
+              <button type="button" disabled={busy || adoptedPhysicalLayout?.id === revision.id && activeImportedLayout?.adoptedRevisionId === revision.id}
+                onClick={() => viewAdoptedRevision(revision)}>查看此版</button>
+            </div>)}
+          </div>}
+        </div>}
+      </div>}
+    </section>
+    <div className="imported-layout-control-groups">
+      <div className="imported-layout-control-group imported-layout-view-controls" aria-label="图纸与视图">
+        <div className="imported-layout-control-heading"><strong>图纸与视图</strong><span>浏览操作</span></div>
+        <div className="imported-layout-toolbar">
+          <label className="imported-layout-upload">导入 Layout（PDF / PNG / JPG）<input type="file" accept="application/pdf,.pdf,image/png,image/jpeg" disabled={busy} onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
+          <button type="button" className={mode === 'pan' ? 'active' : ''} onClick={() => { setMode('pan'); finishWall(); }} disabled={!draft}>拖动查看</button>
+          <button type="button" onClick={() => setZoom((value) => Math.min(8, Math.round((value + 0.25) * 100) / 100))} disabled={!draft}>放大 +</button>
+          <button type="button" onClick={() => setZoom((value) => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))} disabled={!draft}>缩小 −</button>
+          <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} disabled={!draft}>复位视图</button>
+          {draft && <span className="imported-layout-zoom">{draft.width >= draft.height ? '横向' : '纵向'} · {Math.round(zoom * 100)}%</span>}
+        </div>
+        {draft?.pdfBytes && <div className="imported-layout-floor-tabs" role="tablist" aria-label="PDF 规划图纸">
+          {Array.from({ length: draft.pdfPageCount ?? 1 }, (_, index) => {
+            const page = index + 1;
+            const saved = page === draft.pdfPage ? currentAnnotations(draft) : draft.pageDrafts?.[page];
+            const title = [saved?.buildingName, saved?.floorLabel].filter(Boolean).join(' · ');
+            return <button key={page} type="button" role="tab" aria-selected={page === draft.pdfPage} className={page === draft.pdfPage ? 'active' : ''}
+              disabled={busy} onClick={() => void selectPdfPage(page)}>
+              <strong>第 {page} 页</strong><span>{title || '未定义楼层'}</span>
+            </button>;
+          })}
+        </div>}
+      </div>
+      <div className="imported-layout-control-group imported-layout-edit-controls" aria-label="空间标注">
+        <div className="imported-layout-control-heading"><strong>空间标注</strong><span>修改当前图纸</span></div>
+        <div className="imported-layout-toolbar">
+          <button type="button" className={mode === 'measure' ? 'active' : ''} onClick={() => { setMode('measure'); setRegionStart(null); finishWall(); }} disabled={!draft}>两点标尺</button>
+          <button type="button" className={mode === 'region' ? 'active' : ''} onClick={() => { setMode('region'); finishWall(); }} disabled={!draft || !metersPerPixel}>矩形区域</button>
+          <button type="button" className={mode === 'polygon' ? 'active' : ''} onClick={() => { setMode('polygon'); setPolygonDraft([]); finishWall(); }} disabled={!draft || !metersPerPixel}>多边形区域</button>
+          <button type="button" className={mode === 'point' ? 'active' : ''} onClick={() => { setMode('point'); setRegionStart(null); finishWall(); }} disabled={!draft || !metersPerPixel}>添加点位</button>
+          <button type="button" className={mode === 'line' && lineType === 'wall' ? 'active' : ''} onClick={() => { setMode('line'); setLineType('wall'); setRegionStart(null); finishWall(); }} disabled={!draft || !metersPerPixel}>画墙</button>
+          <button type="button" className={mode === 'line' && lineType === 'aisle' ? 'active' : ''} onClick={() => { setMode('line'); setLineType('aisle'); setRegionStart(null); finishWall(); }} disabled={!draft || !metersPerPixel}>画通道</button>
+          <button type="button" className={mode === 'opening' ? 'active' : ''} onClick={() => { setMode('opening'); setRegionStart(null); finishWall(); setMessage('开门模式：直接点击墙段；可连续放置'); }} disabled={!draft || !metersPerPixel}>开门</button>
+        </div>
+      </div>
     </div>
     {draft ? <>
-      {draft.pdfBytes && <div className="imported-layout-floor-tabs" role="tablist" aria-label="PDF 规划图纸">
-        {Array.from({ length: draft.pdfPageCount ?? 1 }, (_, index) => {
-          const page = index + 1;
-          const saved = page === draft.pdfPage ? currentAnnotations(draft) : draft.pageDrafts?.[page];
-          const title = [saved?.buildingName, saved?.floorLabel].filter(Boolean).join(' · ');
-          return <button key={page} type="button" role="tab" aria-selected={page === draft.pdfPage} className={page === draft.pdfPage ? 'active' : ''}
-            disabled={busy} onClick={() => void selectPdfPage(page)}>
-            <strong>第 {page} 页</strong><span>{title || '未定义楼层'}</span>
-          </button>;
-        })}
-      </div>}
       <div className="imported-layout-unit-fields">
         <label>楼栋 / 车间 <input value={draft.buildingName ?? ''} onChange={(event) => setDraft({ ...draft, buildingName: event.target.value })} placeholder="如：B02 机加" /></label>
         <label>楼层 <input value={draft.floorLabel ?? ''} onChange={(event) => setDraft({ ...draft, floorLabel: event.target.value })} placeholder="如：1F、-1F" /></label>
@@ -807,6 +1149,15 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
         <span>{regionStart ? '点击矩形第二角' : '在图上点击矩形第一角'}</span>
         {(regionStart || regionRepositionId) && <button type="button" onClick={() => { setRegionStart(null); setRegionRepositionId(null); setMode('pan'); }}>取消本次标注</button>}
       </div>}
+      {mode === 'polygon' && <div className="imported-layout-region-controls">
+        {regionRepositionId ? <strong>重画轮廓：{(draft.regions ?? []).find((region) => region.id === regionRepositionId)?.name ?? '已选区域'}</strong>
+          : <><label>类型 <select value={regionType} onChange={(event) => setRegionType(event.target.value as RegionType)}>{regionTypes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+            <label>名称 <input value={regionName} onChange={(event) => setRegionName(event.target.value)} placeholder="可留空自动命名" /></label></>}
+        <span>依次点轮廓转角 · 已选 {polygonDraft.length} 点 · 至少 3 点后点起点闭合</span>
+        <button type="button" disabled={polygonDraft.length < 3} onClick={() => finishPolygon(polygonDraft)}>完成多边形</button>
+        {polygonDraft.length > 0 && <button type="button" onClick={() => setPolygonDraft(polygonDraft.slice(0, -1))}>退回上一角</button>}
+        <button type="button" onClick={() => { setPolygonDraft([]); setRegionRepositionId(null); setMode('pan'); }}>取消本次标注</button>
+      </div>}
       <div className="imported-layout-view-switch" role="tablist" aria-label="图纸视图">
         <button type="button" role="tab" aria-selected={viewMode === 'source'} className={viewMode === 'source' ? 'active' : ''} onClick={() => setViewMode('source')}>原图与标注</button>
         <button type="button" role="tab" aria-selected={viewMode === 'projection'} className={viewMode === 'projection' ? 'active' : ''} onClick={() => { finishWall(); setRegionStart(null); setViewMode('projection'); setMode('pan'); }}>数字投影预览</button>
@@ -831,13 +1182,13 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
       </div>}
       <section className="imported-layout-route-readiness" aria-label="路径计算准备检查">
         <div className="imported-layout-list-heading"><strong>路径计算准备检查</strong><span>{routeBlockers.length} 项阻断 · {routeReviews.length} 项复核</span></div>
-        <p>{routeBlockers.length ? '当前图纸还缺少路径计算必需的定义。' : '关键空间项已标注；通行和业务映射仍需继续校验。'} 这里检查草稿几何，不生成车辆路线。</p>
+        <p>{routeBlockers.length ? '当前图纸还缺少路径计算必需的定义。' : '关键点位已具备；黄色复核项不要求现在全部清零。'} 这里检查草稿几何，不生成车辆路线。</p>
         {routeIssues.length ? <div className="imported-layout-route-issues">{(showAllRouteIssues ? routeIssues : [...routeBlockers, ...routeReviews].slice(0, 8)).map((issue) =>
           <button type="button" key={issue.id} className={issue.severity === 'blocker' ? 'is-blocker' : 'is-review'}
             onMouseEnter={() => setHoveredRouteIssueId(issue.id)} onMouseLeave={() => setHoveredRouteIssueId(null)}
             onFocus={() => setHoveredRouteIssueId(issue.id)} onBlur={() => setHoveredRouteIssueId(null)}
-            onClick={() => focusRouteIssue(issue)}>
-            <span>{issue.severity === 'blocker' ? '阻断' : '复核'}</span>{issue.message}<em>定位</em>
+            disabled={issue.id === 'open-clearance'} onClick={() => focusRouteIssue(issue)}>
+            <span>{issue.severity === 'blocker' ? '阻断' : '复核'}</span>{issue.message}<em>{issue.id === 'open-clearance' ? '后续校核' : '定位'}</em>
           </button>)}</div> : <p>当前检查项已通过；下一步仍需进行通行路网与运输工具适配计算。</p>}
         {routeIssues.length > 8 && <button type="button" className="imported-layout-issue-toggle" onClick={() => setShowAllRouteIssues((value) => !value)}>{showAllRouteIssues ? '收起' : `查看全部 ${routeIssues.length} 项`}</button>}
       </section>
@@ -858,15 +1209,21 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
           transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
           <img ref={imageRef} src={draft.dataUrl} alt={`待标注 Layout：${draft.fileName}`} style={{ opacity: viewMode === 'projection' ? 0 : 1 }} draggable={false} onClick={handleImageClick} />
           <svg className="imported-layout-regions" data-interactive={mode === 'pan'} viewBox={`0 0 ${draft.width} ${draft.height}`} preserveAspectRatio="none" aria-hidden="true">
-            {(draft.regions ?? []).map((region) => <rect key={region.id} x={Math.min(region.start.x, region.end.x)} y={Math.min(region.start.y, region.end.y)} width={Math.abs(region.end.x - region.start.x)} height={Math.abs(region.end.y - region.start.y)}
-              className={[`is-${region.type}`, activeObjectId === region.id ? 'is-active' : ''].join(' ')}
-              style={region.type === 'crane_caution' ? { strokeDasharray: `${4 / Math.max(fitScale * zoom, .001)} ${3 / Math.max(fitScale * zoom, .001)}` } : undefined}
-              onMouseEnter={() => setHoveredObjectId(region.id)} onMouseLeave={() => setHoveredObjectId(null)} onClick={() => setSelectedObjectId(region.id)} />)}
+            {(draft.regions ?? []).map((region) => {
+              const props = { className: [`is-${region.type}`, activeObjectId === region.id ? 'is-active' : ''].join(' '),
+                style: region.type === 'crane_caution' ? { strokeDasharray: `${4 / Math.max(fitScale * zoom, .001)} ${3 / Math.max(fitScale * zoom, .001)}` } : undefined,
+                onMouseEnter: () => setHoveredObjectId(region.id), onMouseLeave: () => setHoveredObjectId(null),
+                onClick: () => setSelectedObjectId(region.id) };
+              return region.vertices?.length ? <polygon key={region.id} points={polygonPoints(region.vertices)} {...props} />
+                : <rect key={region.id} x={Math.min(region.start.x, region.end.x)} y={Math.min(region.start.y, region.end.y)}
+                  width={Math.abs(region.end.x - region.start.x)} height={Math.abs(region.end.y - region.start.y)} {...props} />;
+            })}
           </svg>
           {relatedRegionIds.size > 0 && <svg className="imported-layout-issue-region-highlight"
             viewBox={'0 0 ' + draft.width + ' ' + draft.height} preserveAspectRatio="none" aria-hidden="true">
-            {(draft.regions ?? []).filter((region) => relatedRegionIds.has(region.id)).map((region) =>
-              <rect key={region.id} x={Math.min(region.start.x, region.end.x)} y={Math.min(region.start.y, region.end.y)}
+            {(draft.regions ?? []).filter((region) => relatedRegionIds.has(region.id)).map((region) => region.vertices?.length
+              ? <polygon key={region.id} points={polygonPoints(region.vertices)} />
+              : <rect key={region.id} x={Math.min(region.start.x, region.end.x)} y={Math.min(region.start.y, region.end.y)}
                 width={Math.abs(region.end.x - region.start.x)} height={Math.abs(region.end.y - region.start.y)} />)}
           </svg>}
           {viewMode === 'source' && mode === 'region' && regionStart && cursorPoint && <svg className="imported-layout-region-preview"
@@ -875,6 +1232,12 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
               width={Math.abs(cursorPoint.x - regionStart.x)} height={Math.abs(cursorPoint.y - regionStart.y)}
               className={drawingRegionType === 'crane_caution' ? 'is-caution' : ''}
               style={drawingRegionType === 'crane_caution' ? { strokeDasharray: `${4 / Math.max(fitScale * zoom, .001)} ${3 / Math.max(fitScale * zoom, .001)}` } : undefined} />
+          </svg>}
+          {viewMode === 'source' && mode === 'polygon' && polygonDraft.length > 0 && <svg className="imported-layout-region-preview"
+            viewBox={`0 0 ${draft.width} ${draft.height}`} preserveAspectRatio="none" aria-hidden="true">
+            <polygon points={polygonPoints(polygonDraft)} className={drawingRegionType === 'crane_caution' ? 'is-caution' : ''} />
+            {cursorPoint && <polyline points={polygonPoints([...polygonDraft, cursorPoint])} />}
+            {polygonDraft.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={2 / Math.max(fitScale * zoom, .001)} />)}
           </svg>}
           <svg className="imported-layout-line-layer" data-interactive={mode === 'pan' || mode === 'opening'} viewBox={`0 0 ${draft.width} ${draft.height}`} preserveAspectRatio="none" aria-hidden="true">
             {(draft.lines ?? []).map((line) => <g key={line.id}>
@@ -889,17 +1252,6 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
                 onClick={(event) => { if (mode === 'opening') addOpeningAtClick(line, event); else setSelectedObjectId(line.id); }} />
             </g>)}
           </svg>
-          {viewMode === 'projection' && (draft.regions ?? []).map((region) => {
-            const width = Math.abs(region.end.x - region.start.x) * fitScale * zoom;
-            const height = Math.abs(region.end.y - region.start.y) * fitScale * zoom;
-            if (width < 68 || height < 30) return null;
-            const area = metersPerPixel ? Math.abs(region.end.x - region.start.x) * Math.abs(region.end.y - region.start.y) * metersPerPixel ** 2 : null;
-            return <span key={region.id} className="imported-layout-projection-region-label"
-              style={{ left: `${(region.start.x + region.end.x) / 2 / draft.width * 100}%`, top: `${(region.start.y + region.end.y) / 2 / draft.height * 100}%`,
-                maxWidth: `${Math.abs(region.end.x - region.start.x) * fitScale * .9}px`, fontSize: `${12 / zoom}px`, padding: `${3 / zoom}px ${5 / zoom}px` }}>
-              {region.name}{area !== null && <small>{(region.overrideAreaM2 ?? area).toFixed(1)} m²</small>}
-            </span>;
-          })}
           {mode === 'pan' && viewMode === 'source' && vertices.map((vertex) => {
             const position = vertexPreview?.id === vertex.id ? vertexPreview.position : vertex.position;
             return <span key={vertex.id} className="imported-layout-wall-vertex"
@@ -942,10 +1294,10 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
         <strong>当前图纸对象 · {(draft.regions ?? []).length + (draft.objectPoints ?? []).length + (draft.lines ?? []).length}</strong>
         <p>{activeRegion ? `${activeRegion.name} · ${regionTypes.find((item) => item.value === activeRegion.type)?.label}` : activePoint ? `${activePoint.name || '未命名点位'} · ${pointTypes.find((item) => item.value === activePoint.type)?.label}` : activeLine ? `${activeLine.name} · ${activeLine.type === 'wall' ? '墙 / 不可穿越' : blockedAisleIds.has(activeLine.id) ? '通道与墙相交，需核实开口' : '通道候选'}` : cursorPoint ? `图上位置 ${cursorPoint.x.toFixed(0)}, ${cursorPoint.y.toFixed(0)} px · 未标注对象` : '移动鼠标到图上对象，或在列表中选择。'}</p>
         {viewMode === 'source' && selectedLine?.type === 'wall' && <button type="button" className="imported-layout-opening-action" onClick={() => addOpening(selectedLine)}>在选中墙段开门</button>}
-        <div className="imported-layout-object-rows">
+        <div ref={objectListRef} className="imported-layout-object-rows">
           {(draft.regions ?? []).map((region) => <button key={region.id} type="button" data-object-id={region.id}
             ref={(element) => { objectRowRefs.current[region.id] = element; }}
-            className={activeObjectId === region.id ? 'active' : ''}
+            className={`is-region is-${region.type}${activeObjectId === region.id ? ' active' : ''}`}
             onMouseEnter={() => setHoveredObjectId(region.id)} onMouseLeave={() => setHoveredObjectId(null)} onFocus={() => setHoveredObjectId(region.id)}
             onClick={() => { setSelectedObjectId(region.id); setDetailTab('regions'); }}>
             <span>{region.name}</span><small>{regionTypes.find((item) => item.value === region.type)?.label} · 区域</small>
@@ -985,14 +1337,15 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
       </div>
       {detailTab === 'regions' && <div id="layout-panel-regions" role="tabpanel" aria-labelledby="layout-tab-regions" className="imported-layout-region-list"><strong>区域面积编辑 · {(draft.regions ?? []).length}</strong>
         {(draft.regions ?? []).map((region) => {
-          const area = Math.abs(region.end.x - region.start.x) * Math.abs(region.end.y - region.start.y) * (metersPerPixel ?? 0) ** 2;
-          return <div className="imported-layout-region-row" key={region.id}>
+          const area = regionAreaPx2(region) * (metersPerPixel ?? 0) ** 2;
+          return <div className={`imported-layout-region-row is-region is-${region.type}${activeObjectId === region.id ? ' is-active' : ''}`} key={region.id}>
             <span className="imported-layout-region-area">{region.overrideAreaM2 !== undefined ? `${region.overrideAreaM2.toFixed(1)} m²（人工覆盖）` : metersPerPixel ? `${area.toFixed(1)} m²` : '面积待标定'}</span>
             <label>名称 <input className="region-name-input" value={region.name} onChange={(event) => updateRegion(region.id, { name: event.target.value })}
               onBlur={() => { if (!region.name.trim()) updateRegion(region.id, { name: `${regionTypes.find((item) => item.value === region.type)?.label ?? '区域'} ${region.id.slice(0, 4)}` }); }} /></label>
             <div className="imported-layout-region-type-field"><span>类型</span><RegionTypeMenu id={region.id} value={region.type} onChange={(type) => updateRegion(region.id, { type })} /></div>
             <label>覆盖面积 <input type="number" min="0.01" step="0.1" placeholder="按标注计算" value={region.overrideAreaM2 ?? ''} onChange={(event) => { const value = Number(event.target.value); setDraft({ ...draft, regions: (draft.regions ?? []).map((item) => item.id === region.id ? { ...item, overrideAreaM2: event.target.value && value > 0 ? value : undefined } : item) }); }} /> m²</label>
-            <button type="button" onClick={() => startRegionReposition(region)}>重画范围</button>
+            <button type="button" onClick={() => startRegionReposition(region, region.vertices?.length ? 'polygon' : 'region')}>重画范围</button>
+            {!region.vertices?.length && <button type="button" onClick={() => startRegionReposition(region, 'polygon')}>改画多边形</button>}
             <button type="button" onClick={() => { setDraft({ ...draft, regions: (draft.regions ?? []).filter((item) => item.id !== region.id) }); if (regionRepositionId === region.id) { setRegionRepositionId(null); setRegionStart(null); setMode('pan'); } }}>删除</button>
           </div>;
         })}
@@ -1021,8 +1374,13 @@ export function ImportedLayoutWorkspace({ onOpenPlane }: { onOpenPlane?: () => v
           <button type="button" onClick={() => deleteLine(line.id)}>删除</button>
         </div>)}
       </div>}
-      {detailTab === 'points' && <div id="layout-panel-points" role="tabpanel" aria-labelledby="layout-tab-points" className="imported-layout-region-list"><strong>已创建点位 · {(draft.objectPoints ?? []).length}</strong>
-        {(draft.objectPoints ?? []).map((object, index) => <div className="imported-layout-region-row" key={object.id}>
+      {detailTab === 'points' && <div id="layout-panel-points" ref={pointListRef} role="tabpanel" aria-labelledby="layout-tab-points" className="imported-layout-region-list imported-layout-point-list"><strong>已创建点位 · {(draft.objectPoints ?? []).length}</strong>
+        {(draft.objectPoints ?? []).map((object, index) => <div key={object.id} data-object-id={object.id}
+          ref={(element) => { pointRowRefs.current[object.id] = element; }}
+          className={['imported-layout-region-row', activeObjectId === object.id ? 'is-active' : ''].join(' ')}
+          onMouseEnter={() => setHoveredObjectId(object.id)} onMouseLeave={() => setHoveredObjectId(null)}
+          onFocus={() => setHoveredObjectId(object.id)}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setHoveredObjectId(null); }}>
           <label>类型 <select value={object.type} onChange={(event) => {
             const type = event.target.value as ObjectPointType;
             const oldLabel = pointTypes.find((item) => item.value === object.type)?.label ?? '点位';
